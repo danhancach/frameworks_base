@@ -324,8 +324,6 @@ fun ContentScope.Tile(
         val shapeMode = if (colorOSStyle || nothingStyle) 0 else userShapeMode
         val animationStyle = rememberQSTileAnimationStyle()
         val wantCircle = shapeMode == 4 && iconOnly
-        // Compact tiles bounce their content, so the press does not resize their neighbors.
-        val compactTile = (classicStyle || iconOnly) && !nothingStyle && !colorOSStyle
         val tileShape =
             if (nothingStyle) {
                 when {
@@ -469,7 +467,7 @@ fun ContentScope.Tile(
                             }
                         )
                         .tileToggleAnimation(animationStyle, uiState.visualState)
-                        .thenIf(!compactTile) {
+                        .thenIf(currentBounceableInfo.canBounceContainer) {
                             Modifier.bounceable(
                                 currentBounceableInfo.bounceable,
                                 currentBounceableInfo.previousTile,
@@ -507,8 +505,7 @@ fun ContentScope.Tile(
                 // dual target tile (these don't toggle on main click) and has room to grow.
                 // Otherwise bounce its content. Nothing and ColorOS manage their own press.
                 val bounceContainer =
-                    !compactTile &&
-                        uiState.isToggleable &&
+                    uiState.isToggleable &&
                         (iconOnly || !isDualTarget) &&
                         (nothingStyle ||
                             colorOSStyle ||

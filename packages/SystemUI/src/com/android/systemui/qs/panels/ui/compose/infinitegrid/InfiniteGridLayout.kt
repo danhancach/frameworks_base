@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.integerResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastMap
@@ -64,6 +65,7 @@ import com.android.systemui.qs.panels.ui.compose.EditTileListState
 import com.android.systemui.qs.panels.ui.compose.PaginatableGridLayout
 import com.android.systemui.qs.panels.ui.compose.TileListener
 import com.android.systemui.qs.panels.ui.compose.bounceableInfo
+import com.android.systemui.qs.panels.ui.compose.qsTileBouncesContainer
 import com.android.systemui.qs.panels.ui.compose.qsTileColumnSpacing
 import com.android.systemui.qs.panels.ui.compose.qsTileRowSpacing
 import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
@@ -218,6 +220,9 @@ constructor(
 
         val classicStyle = rememberQSPanelStyle()
         val labelsHidden = rememberQSTileLabelHide()
+        val shapeMode = rememberTileShapeMode()
+        val isDenseGrid =
+            columns > integerResource(R.integer.quick_settings_infinite_grid_num_columns)
 
         val bounceables =
             remember(sizedTiles) { List(sizedTiles.size) { BounceableTileViewModel() } }
@@ -254,11 +259,15 @@ constructor(
                             columns = columns,
                             isFirstInRow = isFirstInColumn,
                             isLastInRow = isLastInColumn,
-                            // Compact tiles bounce their content instead of their container.
+                            // Chi tat container bounce voi o classic, o tron, hoac o nho tren luoi day
                             bouncesContainer = { index ->
-                                colorOSStyle ||
-                                    !(classicStyle ||
-                                        iconTilesViewModel.isIconTile(sizedTiles[index].tile.spec))
+                                qsTileBouncesContainer(
+                                    isIconTile = iconTilesViewModel.isIconTile(sizedTiles[index].tile.spec),
+                                    classicStyle = classicStyle,
+                                    colorOSStyle = colorOSStyle,
+                                    shapeMode = shapeMode,
+                                    isDenseGrid = isDenseGrid,
+                                )
                             },
                         ),
                     detailsViewModel = detailsViewModel,

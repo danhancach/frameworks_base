@@ -43,6 +43,11 @@ fun List<BounceableTileViewModel>.bounceableInfo(
     isLastInRow: Boolean,
     bouncesContainer: (index: Int) -> Boolean = { true },
 ): BounceableInfo {
+    // O khong bounce container thi khong lien ket voi o ben canh
+    if (!bouncesContainer(index)) {
+        return BounceableInfo(this[index], previousTile = null, nextTile = null, bounceEnd = false)
+    }
+
     // A tile may be the last in the row without being on the last column
     val onLastColumn = sizedTile.onLastColumn(column, columns)
 
@@ -55,6 +60,16 @@ fun List<BounceableTileViewModel>.bounceableInfo(
 
     return BounceableInfo(this[index], previousTile, nextTile, bounceEnd)
 }
+
+// Chi tat container bounce voi ColorOS, classic, o tron (shapeMode == 4), hoac luoi day hon mac dinh
+fun qsTileBouncesContainer(
+    isIconTile: Boolean,
+    classicStyle: Boolean,
+    colorOSStyle: Boolean,
+    shapeMode: Int,
+    isDenseGrid: Boolean,
+): Boolean =
+    !colorOSStyle && !classicStyle && !(isIconTile && (shapeMode == 4 || isDenseGrid))
 
 private fun <T> SizedTile<T>.onLastColumn(column: Int, columns: Int): Boolean {
     return column == columns - width

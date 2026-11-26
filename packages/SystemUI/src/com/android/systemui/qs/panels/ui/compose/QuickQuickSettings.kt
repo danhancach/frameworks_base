@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.integerResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +60,7 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.TilePlacementGrid
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.tileLook
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.tileShapeStyle
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSPanelStyle
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberTileShapeMode
 import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberNothingQSMaxCellSize
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.forNothingColumns
@@ -92,6 +94,9 @@ fun ContentScope.QuickQuickSettings(
     val squishiness by viewModel.squishinessViewModel.squishiness.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val classicStyle = rememberQSPanelStyle()
+    val shapeMode = rememberTileShapeMode()
+    val isDenseGrid =
+        columns > integerResource(R.integer.quick_settings_infinite_grid_num_columns)
     // ColorOS style: QQS shows only the round icons, the labels stay in the expanded panel.
     val colorOSStyle = LocalColorOSQsStyle.current
     // ColorOS style: a row the next, too wide, tile did not fit into hands its free columns to its
@@ -149,9 +154,15 @@ fun ContentScope.QuickQuickSettings(
                                 columns = columns,
                                 isFirstInRow = isFirstInColumn,
                                 isLastInRow = isLastInColumn,
-                                // Compact tiles bounce their content instead of their container.
+                                // Dong bo dieu kien container bounce voi QS de tranh lech khi mo rong
                                 bouncesContainer = { index ->
-                                    colorOSStyle || !(classicStyle || rowTiles[index].isIcon)
+                                    qsTileBouncesContainer(
+                                        isIconTile = rowTiles[index].isIcon,
+                                        classicStyle = classicStyle,
+                                        colorOSStyle = colorOSStyle,
+                                        shapeMode = shapeMode,
+                                        isDenseGrid = isDenseGrid,
+                                    )
                                 },
                             ),
                         tileHapticsViewModelFactory = viewModel.tileHapticsViewModelFactory,
