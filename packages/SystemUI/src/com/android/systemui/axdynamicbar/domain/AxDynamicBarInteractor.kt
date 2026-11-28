@@ -85,7 +85,6 @@ constructor(
     @Volatile private var alertHeld = false
     @Volatile private var alertReplyActive = false
     @Volatile private var overlayImeVisible = false
-    @Volatile private var lastOutsideDismissElapsedMs = 0L
     @Volatile private var pendingMorphDismissAlertKey: String? = null
     /** Tab cuoi cua Google/AOSP Clock nhan tu SharedPreferencesImpl. */
     @Volatile private var lastDeskClockTab: DeskClockSelectedTab? = null
@@ -123,9 +122,8 @@ constructor(
 
     var onAlertReplyCaptureRequested: ((Boolean) -> Unit)? = null
 
-    /** Compact: timeout + touchable dung the; Expanded: soft-max + tap ngoai dismiss. */
+    /** Compact: auto-timeout; Expanded: giu den khi user dismiss. */
     private val _alertCompactMode = MutableStateFlow(true)
-    val alertCompactMode: StateFlow<Boolean> = _alertCompactMode.asStateFlow()
 
     private var isInitialized = false
 
@@ -156,8 +154,6 @@ constructor(
     companion object {
         private const val TAG = "AxDynamicBarInteractor"
         private const val NOTIF_ALERT_DURATION_MS = 5500L
-        /** Tran tap ngoai / ACTION_OUTSIDE — tranh 1 gesture nuot ca stack. */
-        private const val OUTSIDE_DISMISS_DEBOUNCE_MS = 480L
 
         private fun IslandEvent.Notification.isActiveCall(): Boolean {
             val extras = sbn.notification?.extras ?: return false
@@ -743,17 +739,6 @@ constructor(
             onAlertReplyCaptureRequested?.invoke(false)
             return
         }
-        dismissNotificationAlert()
-    }
-
-    /**
-     * Tap / ACTION_OUTSIDE ngoai the — chi an **top** 1 lan / debounce.
-     * Tranh 1 cu cham (clickable + OUTSIDE hoac region doi) nuot ca hang doi.
-     */
-    fun dismissNotificationAlertFromOutside() {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastOutsideDismissElapsedMs < OUTSIDE_DISMISS_DEBOUNCE_MS) return
-        lastOutsideDismissElapsedMs = now
         dismissNotificationAlert()
     }
 

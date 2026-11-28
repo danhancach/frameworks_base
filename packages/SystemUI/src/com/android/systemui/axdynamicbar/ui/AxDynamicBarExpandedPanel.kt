@@ -83,8 +83,6 @@ constructor(
     private var explicitFocusRequested = false
     /** Alert dang hien (khong expanded island) — can MATCH_PARENT de AXIS_DOWN khong bi cat. */
     private var alertOverlayActive = false
-    /** Compact alert: touchable chi the; false = soft-max + tap ngoai dismiss. */
-    private var alertCompactMode = true
     private var imeVisible = false
     private var imeHeight = 0
     /**
@@ -92,7 +90,7 @@ constructor(
      * de phan duoi man van cham home duoc (MATCH_PARENT chi de ve, khong nuot touch).
      */
     private var expandedContentBottomPx = 0
-    /** Bounds the alert (window px) — Compact dung rect that; Expanded dung day + soft-max. */
+    /** Bounds the alert (window px) — ca Compact va Expanded dung rect that de pass-through ngoai the. */
     private val alertContentBounds = Rect()
 
     /**
@@ -136,25 +134,10 @@ constructor(
                     )
                     info.touchableRegion.setEmpty()
                 }
-                // Compact alert dang mo: chi vung bounds the de pass-through app ben duoi.
-                viewModel.isAlertExpanded.value && alertCompactMode -> {
+                // Alert dang mo (compact hoac mo rong): chi vung bounds the de pass-through man hinh duoi.
+                viewModel.isAlertExpanded.value -> {
                     if (v.width <= 0 || v.height <= 0) return@OnComputeInternalInsetsListener
-                    info.setTouchableInsets(
-                        ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION
-                    )
-                    val b = alertContentBounds
-                    if (b.isEmpty) {
-                        val fallback = (v.height * 0.08f).toInt().coerceAtLeast(1)
-                        info.touchableRegion.set(0, 0, v.width, fallback)
-                    } else {
-                        val slack = (v.height * 0.01f).toInt().coerceAtLeast(1)
-                        info.touchableRegion.set(
-                            b.left.coerceAtLeast(0),
-                            b.top.coerceAtLeast(0),
-                            b.right.coerceAtMost(v.width),
-                            (b.bottom + slack).coerceAtMost(v.height),
-                        )
-                    }
+                    applyAlertTouchableRegion(info, v)
                 }
                 // Expanded / dang morph collapse: chi vung the (+ slack keo).
                 viewModel.isExpanded.value || viewModel.statusBarExpansion.pillSuppressed.value -> {
@@ -169,38 +152,37 @@ constructor(
                         contentTouchableBottom(expandedContentBottomPx, v.height),
                     )
                 }
-                // Alert: Compact = dung bounds the; Expanded = soft-max full width nhu island.
+                // Alert con ton tai trong luc exit/handoff: giu touchable dung bounds the.
                 alertOverlayActive -> {
                     if (v.width <= 0 || v.height <= 0) return@OnComputeInternalInsetsListener
-                    info.setTouchableInsets(
-                        ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION
-                    )
-                    if (alertCompactMode) {
-                        val b = alertContentBounds
-                        if (b.isEmpty) {
-                            val fallback = (v.height * 0.08f).toInt().coerceAtLeast(1)
-                            info.touchableRegion.set(0, 0, v.width, fallback)
-                        } else {
-                            val slack = (v.height * 0.01f).toInt().coerceAtLeast(1)
-                            info.touchableRegion.set(
-                                b.left.coerceAtLeast(0),
-                                b.top.coerceAtLeast(0),
-                                b.right.coerceAtMost(v.width),
-                                (b.bottom + slack).coerceAtMost(v.height),
-                            )
-                        }
-                    } else {
-                        info.touchableRegion.set(
-                            0,
-                            0,
-                            v.width,
-                            contentTouchableBottom(alertContentBounds.bottom, v.height),
-                        )
-                    }
+                    applyAlertTouchableRegion(info, v)
                 }
                 else -> return@OnComputeInternalInsetsListener
             }
         }
+
+    /** Gioi han touchable dung bounds the alert de thao tac ngoai the pass-through xuong man hinh. */
+    private fun applyAlertTouchableRegion(
+        info: ViewTreeObserver.InternalInsetsInfo,
+        v: View,
+    ) {
+        info.setTouchableInsets(
+            ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION
+        )
+        val b = alertContentBounds
+        if (b.isEmpty) {
+            val fallback = (v.height * 0.08f).toInt().coerceAtLeast(1)
+            info.touchableRegion.set(0, 0, v.width, fallback)
+        } else {
+            val slack = (v.height * 0.01f).toInt().coerceAtLeast(1)
+            info.touchableRegion.set(
+                b.left.coerceAtLeast(0),
+                b.top.coerceAtLeast(0),
+                b.right.coerceAtMost(v.width),
+                (b.bottom + slack).coerceAtMost(v.height),
+            )
+        }
+    }
 
     /**
      * Day touchable: day the (window Y) + slack.
@@ -324,22 +306,10 @@ constructor(
                 alertOverlayActive = hasAlert
                 if (!hasAlert) {
                     alertContentBounds.setEmpty()
-                    alertCompactMode = true
                 }
                 ensureMainThread {
                     syncAlertOverlayHeight(hasAlert)
                     overlayView?.requestLayout()
-                }
-            }
-            .launchIn(applicationScope)
-
-        viewModel.interactor.alertCompactMode
-            .onEach { compact ->
-                alertCompactMode = compact
-                if (overlayShown && viewModel.isAlertExpanded.value) {
-                    updateOverlay(viewModel.isExpanded.value)
-                } else {
-                    ensureMainThread { overlayView?.requestLayout() }
                 }
             }
             .launchIn(applicationScope)
@@ -431,16 +401,11 @@ constructor(
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_OUTSIDE -> {
-                        // Tap ngoai touchable (home) → an expand / alert mo rong.
-                        // Compact alert: khong dismiss (touch pass-through xuong app).
-                        // WATCH_OUTSIDE_TOUCH van nhan ACTION_OUTSIDE khi touch toi cua so duoi.
+                        // Tap ngoai touchable: chi an island thuong; alert giu nguyen den khi vuot/thao tac tren the.
                         when {
-                            viewModel.isAlertExpanded.value ->
-                                if (!alertCompactMode) viewModel.interactor.dismissNotificationAlertFromOutside()
+                            viewModel.isAlertExpanded.value || alertOverlayActive -> Unit
                             viewModel.isExpanded.value ->
                                 viewModel.collapseFromOutsideTouch(event.downTime)
-                            alertOverlayActive && !alertCompactMode ->
-                                viewModel.interactor.dismissNotificationAlertFromOutside()
                         }
                         true
                     }
@@ -536,7 +501,6 @@ constructor(
         replyCaptureActive = false
         explicitFocusRequested = false
         alertOverlayActive = false
-        alertCompactMode = true
         imeVisible = false
         imeHeight = 0
         expandedContentBottomPx = 0

@@ -937,19 +937,18 @@ constructor(
             .launchIn(applicationScope)
 
         // Samsung OngoingActivityController.onTaskFocusChanged -> fadeOutCard() khi app moi len foreground.
+        // Khong tu dong an alert mo rong khi user doi app tren man hinh; chi an khi vuot/thao tac tren the.
         interactor.uiState
             .map { it.foregroundPackage }
             .distinctUntilChanged()
             .drop(1)
             .onEach { fgPkg ->
-                if (!fgPkg.isNullOrEmpty() && _intent.value && !_isFadingOutCard.value) {
-                    if (_isAlertExpanded.value) {
-                        if (!interactor.alertCompactMode.value) {
-                            interactor.launchAlertAndFadeOut(fgPkg)
-                        }
-                    } else {
-                        fadeOutForAppLaunch(fgPkg)
-                    }
+                if (!fgPkg.isNullOrEmpty() &&
+                    _intent.value &&
+                    !_isFadingOutCard.value &&
+                    !_isAlertExpanded.value
+                ) {
+                    fadeOutForAppLaunch(fgPkg)
                 }
             }
             .launchIn(applicationScope)

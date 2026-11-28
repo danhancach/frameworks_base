@@ -219,7 +219,6 @@ internal fun OverlayContent(
     val notifAlerts = uiState.notificationAlerts
     val pinnedAlertKey = uiState.notificationAlert?.sbn?.key
     val compactNotifs by viewModel.interactor.settings.compactNotifications.collectAsStateWithLifecycle()
-    val alertCompact by viewModel.interactor.alertCompactMode.collectAsStateWithLifecycle()
     val isAlertOverlay = isAlertExpanded && notifAlerts.isNotEmpty()
 
     val pillSuppressed by
@@ -1301,17 +1300,11 @@ internal fun OverlayContent(
     if (showMorphHost) {
         val onBottom = rememberUpdatedState(onExpandedContentBottomPx)
         val outsideDismissModifier =
-            if (!isFadingOutCard && !(isAlertOverlay && alertCompact)) {
+            if (!isFadingOutCard && !isAlertOverlay) {
                 Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {
-                        if (isAlertOverlay) {
-                            viewModel.interactor.dismissNotificationAlertFromOutside()
-                        } else {
-                            viewModel.statusBarExpansion.collapse()
-                        }
-                    },
+                    onClick = { viewModel.statusBarExpansion.collapse() },
                 )
             } else {
                 Modifier
