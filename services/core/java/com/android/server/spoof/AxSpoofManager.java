@@ -32,6 +32,7 @@ import android.os.HandlerThread;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.security.pif.PlayIntegritySpoofService;
+import android.security.trickystore.KeyBoxManager;
 import android.security.trickystore.TrickyStoreService;
 import android.util.Base64;
 import android.util.Log;
@@ -44,7 +45,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
@@ -102,9 +106,13 @@ public class AxSpoofManager implements IAxSpoofManager {
     private static final Pattern PLAIN_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
     private static final String KEYBOX_SOURCE_KEY = "spoof_trickystore_keybox_source";
+    private static final String KEYBOX_SOURCE_OFFICIAL = "official";
     private static final String KEYBOX_SOURCE_USER = "user";
+    private static final String KEYBOX_LAST_FETCHED_KEY = "spoof_trickystore_last_fetched";
     private static final String OFFICIAL_KEYBOX_URL =
-            "https://git.evolution-x.org/EvoX/keybox/raw/branch/main/keybox.xml";
+            "https://gitea.com/Evolution-X/keybox/raw/branch/main/keybox.xml";
+    private static final String REVOCATION_STATUS_URL =
+            "https://android.googleapis.com/attestation/status?encrypted=0";
 
     private static final String VENDING_PACKAGE = "com.android.vending";
     private static final String[] GMS_FAMILY = {
@@ -637,11 +645,8 @@ public class AxSpoofManager implements IAxSpoofManager {
     }
 
     /**
-     * Fetches the official keybox mirror and writes it to Settings.Secure if
-     * different from what's cached. Deliberately does none of its own cert
-     * parsing or revocation checking — TrickyStoreService.refreshKeyBox()
-     * already re-validates and re-checks revocation on every read of
-     * SPOOF_TRICKYSTORE_KEYBOX, so this only needs to fetch and dedupe.
+     * Tai keybox chinh thuc va ghi vao Settings.Secure neu hop le, chua het han,
+     * chua bi thu hoi va khac voi ban dang luu.
      */
     private void refreshKeyboxIfStale() throws Exception {
         if (mResolver == null) return;
@@ -661,11 +666,16 @@ public class AxSpoofManager implements IAxSpoofManager {
         }
 
         String xml = runBounded(mNetworkExecutor, () -> {
-            HttpURLConnection conn = (HttpURLConnection) new URL(OFFICIAL_KEYBOX_URL).openConnection();
-            conn.setConnectTimeout(10_000);
-            conn.setReadTimeout(10_000);
-            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
-            return new String(conn.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            HttpURLConnection conn =
+                    (HttpURLConnection) new URL(OFFICIAL_KEYBOX_URL).openConnection();
+            try {
+                conn.setConnectTimeout(10_000);
+                conn.setReadTimeout(10_000);
+                if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+                return new String(conn.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            } finally {
+                conn.disconnect();
+            }
         });
         if (xml == null || xml.trim().isEmpty()) return;
         if (!looksLikeKeybox(xml)) {
@@ -682,12 +692,116 @@ public class AxSpoofManager implements IAxSpoofManager {
             return; // unchanged
         }
 
+        if (xml.contains("<!DOCTYPE") || TrickyStoreService.keyboxProblem(xml) != null) {
+            Log.w(TAG, "Fetched keybox failed validation, keeping the current one");
+            return;
+        }
+        KeyBoxManager manager = new KeyBoxManager();
+        if (!manager.parseKeybox(xml) || !manager.hasKeyboxes()) {
+            Log.w(TAG, "Fetched keybox holds no usable key, keeping the current one");
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        boolean hasCert = false;
+        for (String alg : new String[] {"EC", "RSA"}) {
+            KeyBoxManager.KeyBox kb = manager.getKeybox(alg);
+            if (kb == null || kb.certificates == null) continue;
+            for (Certificate cert : kb.certificates) {
+                if (!(cert instanceof X509Certificate)) continue;
+                hasCert = true;
+                if (((X509Certificate) cert).getNotAfter().getTime() < now) {
+                    Log.w(TAG, "Fetched keybox has expired certificate, keeping the current one");
+                    return;
+                }
+            }
+        }
+        if (!hasCert) {
+            Log.w(TAG, "Fetched keybox contains no X.509 certificates, keeping the current one");
+            return;
+        }
+
+        JSONObject entries = fetchRevocationEntries();
+        if (entries == null) {
+            // Khong xac minh duoc revocation list thi giu nguyen keybox dang co
+            if (currentXml != null) {
+                Log.w(TAG, "Unable to verify keybox revocation status, keeping the current one");
+                return;
+            }
+        } else {
+            for (String alg : new String[] {"EC", "RSA"}) {
+                KeyBoxManager.KeyBox kb = manager.getKeybox(alg);
+                if (kb == null || kb.certificates == null) continue;
+                for (Certificate cert : kb.certificates) {
+                    if (!(cert instanceof X509Certificate)) continue;
+                    X509Certificate x509 = (X509Certificate) cert;
+                    if (isSerialRevoked(entries, x509.getSerialNumber().toString(16))
+                            || isSerialRevoked(entries, x509.getSerialNumber().toString())) {
+                        Log.w(TAG, "Fetched keybox is revoked or suspended, keeping the current one");
+                        return;
+                    }
+                }
+            }
+        }
+
         String encoded = Base64.encodeToString(xml.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
         Settings.Secure.putStringForUser(
                 mResolver, Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX, encoded, UserHandle.USER_SYSTEM);
+        Settings.Secure.putStringForUser(
+                mResolver, KEYBOX_SOURCE_KEY, KEYBOX_SOURCE_OFFICIAL, UserHandle.USER_SYSTEM);
+        Settings.Secure.putLongForUser(
+                mResolver, KEYBOX_LAST_FETCHED_KEY, now, UserHandle.USER_SYSTEM);
+        resetKeyboxRevocationCache();
 
         killGmsFamily();
         Log.i(TAG, "Auto-refreshed official keybox");
+    }
+
+    // Tai bang trang thai thu hoi keybox tu Google, tra ve null neu loi mang hoac du lieu sai
+    private JSONObject fetchRevocationEntries() {
+        try {
+            return runBounded(mNetworkExecutor, () -> {
+                String url = REVOCATION_STATUS_URL + "&_=" + System.nanoTime();
+                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                try {
+                    conn.setConnectTimeout(10_000);
+                    conn.setReadTimeout(10_000);
+                    conn.setRequestProperty("Cache-Control", "max-age=0");
+                    conn.setRequestProperty("Accept-Encoding", "identity");
+                    if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+                    String body = new String(
+                            conn.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                    return new JSONObject(body).optJSONObject("entries");
+                } finally {
+                    conn.disconnect();
+                }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to fetch keybox revocation status", e);
+            return null;
+        }
+    }
+
+    private static boolean isSerialRevoked(JSONObject entries, String serial) {
+        JSONObject entry = entries.optJSONObject(serial);
+        if (entry == null) return false;
+        String status = entry.optString("status", "").toUpperCase(Locale.US);
+        return "REVOKED".equals(status) || "SUSPENDED".equals(status);
+    }
+
+    // Xoa cache trang thai keybox cu de Evolver khong hien nham trang thai VALID
+    private void resetKeyboxRevocationCache() {
+        for (String key : new String[] {
+                "spoof_trickystore_last_revocation_status",
+                "spoof_trickystore_last_revocation_reason",
+                "spoof_trickystore_cached_revoked_serials"}) {
+            Settings.Secure.putStringForUser(mResolver, key, "", UserHandle.USER_SYSTEM);
+        }
+        for (String key : new String[] {
+                "spoof_trickystore_last_revocation_check",
+                "spoof_trickystore_cached_revoked_at"}) {
+            Settings.Secure.putLongForUser(mResolver, key, 0L, UserHandle.USER_SYSTEM);
+        }
     }
 
     /** Keybox XML from a stored value that is either raw XML or Base64 of it; null if neither. */
