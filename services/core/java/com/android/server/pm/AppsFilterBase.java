@@ -486,11 +486,15 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
             }
             final Computer computer = (Computer) snapshot;
             final int hiddenTargetUid = UserHandle.getUid(userId, targetAppId);
-            // Allow access the target granted explicitly, e.g. via URI grants
+            // Chi cho phep implicit query voi app UID rieng, tranh lo goi ROM dung chung core/shared UID
+            final boolean allowImplicitHiddenAccess =
+                    targetAppId >= Process.FIRST_APPLICATION_UID
+                            && !targetPkgSetting.hasSharedUser()
+                            && (isImplicitlyQueryable(callingUid, hiddenTargetUid)
+                                    || isRetainedImplicitlyQueryable(callingUid, hiddenTargetUid));
             if (isHiddenPackage(targetPkgSetting.getPackageName())
                     && !canAccessHiddenPackages(computer, callingUid, callingSetting)
-                    && !isImplicitlyQueryable(callingUid, hiddenTargetUid)
-                    && !isRetainedImplicitlyQueryable(callingUid, hiddenTargetUid)) {
+                    && !allowImplicitHiddenAccess) {
                 return true;
             }
             if (targetAppId < Process.FIRST_APPLICATION_UID) {
