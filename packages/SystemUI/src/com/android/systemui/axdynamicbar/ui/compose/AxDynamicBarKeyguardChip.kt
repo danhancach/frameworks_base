@@ -2539,7 +2539,7 @@ private fun keyguardPrimaryLabelFor(
     is IslandEvent.BiometricUnlock -> stringResource(R.string.ax_dynamic_bar_unlocked)
     is IslandEvent.AppSwitch -> stringResource(R.string.ax_dynamic_bar_recents)
     is IslandEvent.PromotedOngoing ->
-        event.shortText.ifEmpty { event.title.ifEmpty { event.appName } }
+        event.title.ifEmpty { event.shortText.ifEmpty { event.appName } }
     is IslandEvent.Sports -> "${event.score1}-${event.score2}"
     is IslandEvent.NowPlaying ->
         "${event.songTitle} · ${event.artist}".trimEnd(' ', '·', ' ')
@@ -2574,8 +2574,12 @@ private fun secondaryTextFor(event: IslandEvent): String? = when (event) {
             ?.take(30)
     is IslandEvent.PromotedOngoing ->
         event.text
+            .ifBlank { event.shortText }
             .takeIf { it.isNotBlank() }
-            ?.takeIfDistinctFrom(event.shortText, event.title, event.appName)
+            ?.takeIfDistinctFrom(
+                event.title.ifEmpty { event.shortText.ifEmpty { event.appName } },
+                event.appName,
+            )
             ?.take(20)
     is IslandEvent.Sports -> "${event.team1Name} ${stringResource(R.string.ax_dynamic_bar_sports_vs)} ${event.team2Name}"
     is IslandEvent.KeyguardIndication -> when (event.indicationType) {

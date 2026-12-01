@@ -1168,8 +1168,8 @@ private fun PromotedOngoingText(
 ) {
     val color = overrideColor ?: toneFor(event).tint
     val base = when {
-        event.shortText.isNotEmpty() -> event.shortText
         event.title.isNotEmpty() -> event.title
+        event.shortText.isNotEmpty() -> event.shortText
         event.appName.isNotEmpty() -> event.appName
         else -> ""
     }
