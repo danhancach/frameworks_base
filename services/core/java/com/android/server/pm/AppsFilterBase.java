@@ -386,9 +386,14 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
 
     private static boolean isRomPackage(@NonNull String packageName) {
         return packageName.startsWith("org.lineageos.")
+                || packageName.startsWith("lineageos.")
+                || packageName.equals("android.overlay.lineage")
+                || packageName.startsWith("android.overlay.lineage.")
                 || packageName.startsWith("com.libremobileos.")
                 || packageName.startsWith("com.crdroid.")
                 || packageName.startsWith("com.android.axion.")
+                || packageName.startsWith("com.android.settings.evolution.")
+                || packageName.startsWith("com.android.settings.overlay.evolution.")
                 || packageName.startsWith("co.aospa.")
                 || packageName.startsWith("io.chaldeaprjkt.")
                 || packageName.startsWith("org.evolution.")
