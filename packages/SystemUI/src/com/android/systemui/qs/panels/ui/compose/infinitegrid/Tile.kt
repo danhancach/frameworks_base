@@ -113,6 +113,9 @@ import com.android.systemui.animation.Expandable
 import com.android.systemui.animation.TransitionAnimator.Companion.dynamicTargetResolutionEnabled
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.compose.modifiers.sysuiResTag
+import com.android.systemui.cos.CosSpotLightMedium
+import com.android.systemui.cos.cosPress
+import com.android.systemui.cos.cosSpotLight
 import com.android.systemui.gradient.brush
 import com.android.systemui.gradient.rememberGradient
 import com.android.systemui.haptics.msdl.qs.TileHapticsViewModel
@@ -221,9 +224,6 @@ private fun colorOSRoundTileLabel(spec: String, uiState: TileUiState): String =
  * @param detailsViewModel An optional [DetailsViewModel] used to handle navigation to a detailed
  *   view when a tile is clicked, if applicable.
  * @param enableRevealEffect If `true`, the tiles will animate using the reveal animation.
- * @param hideLabel If `true`, the label of a ColorOS style icon tile is not drawn (QQS shows only
- *   the round icons), whatever the tile label setting says. Ignored for the other panel styles,
- *   which follow the tile label setting.
  */
 @Composable
 fun ContentScope.Tile(
@@ -238,7 +238,6 @@ fun ContentScope.Tile(
     requestToggleTextFeedback: (TileSpec) -> Unit = {},
     detailsViewModel: DetailsViewModel?,
     enableRevealEffect: Boolean = false,
-    hideLabel: Boolean = false,
     rows: Int = 1,
     height: Dp? = null,
 ) {
@@ -256,7 +255,6 @@ fun ContentScope.Tile(
             requestToggleTextFeedback = requestToggleTextFeedback,
             detailsViewModel = detailsViewModel,
             enableRevealEffect = enableRevealEffect,
-            hideLabel = hideLabel,
             rows = rows,
             height = height,
         )
@@ -310,10 +308,9 @@ fun ContentScope.Tile(
         val userIconShapeKey = rememberQSTileIconShapeKey()
         val iconShapeKey =
             if (colorOSStyle || nothingStyle) QSTileIconShapes.DEFAULT_KEY else userIconShapeKey
-        // The label below an icon tile follows the user setting in every panel style, and the
-        // ColorOS style also drops it where the caller asks for it (QQS).
+        // The label below an icon tile follows the user setting in every panel style.
         val userLabelHide = rememberQSTileLabelHide()
-        val labelHide = classicStyle && (userLabelHide || (colorOSStyle && hideLabel))
+        val labelHide = classicStyle && userLabelHide
         val tileHeight = if (!classicStyle || labelHide) {
             CommonTileDefaults.TileHeight
         } else {
@@ -418,7 +415,7 @@ fun ContentScope.Tile(
                     modifier
                         .then(
                             if (colorOSStyle && !classicStyle) {
-                                Modifier.colorOSPress(interactionSource)
+                                Modifier.cosPress(interactionSource)
                             } else {
                                 Modifier
                             }
@@ -439,7 +436,7 @@ fun ContentScope.Tile(
                         )
                         .then(
                             if (colorOSStyle && !classicStyle) {
-                                Modifier.colorOSSpotLight(tileShape, ColorOSSpotLightMedium)
+                                Modifier.cosSpotLight(tileShape, CosSpotLightMedium)
                             } else {
                                 Modifier
                             }
@@ -474,7 +471,7 @@ fun ContentScope.Tile(
                                 currentBounceableInfo.nextTile,
                                 orientation = Orientation.Horizontal,
                                 bounceEnd = currentBounceableInfo.bounceEnd,
-                                // ColorOS presses with colorOSPress instead of the width bounce.
+                                // ColorOS presses with cosPress instead of the width bounce.
                                 interactionSource = interactionSource.takeIf { !colorOSStyle },
                             )
                         },

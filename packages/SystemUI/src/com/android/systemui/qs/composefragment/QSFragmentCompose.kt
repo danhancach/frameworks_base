@@ -40,6 +40,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,19 +71,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.approachLayout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -138,6 +144,7 @@ import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.lifecycle.setSnapshotBinding
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
+import com.android.systemui.media.controls.shared.model.MediaData
 import com.android.systemui.media.controls.ui.view.MediaHost
 import com.android.systemui.media.dialog.MediaOutputDialogManager
 import com.android.systemui.media.remedia.shared.flag.MediaControlsInComposeFlag
@@ -150,6 +157,7 @@ import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.qs.QS
 import com.android.systemui.plugins.qs.QSContainerController
+import com.android.systemui.qs.LunarisQsMotion
 import com.android.systemui.qs.composefragment.SceneKeys.QuickQuickSettings
 import com.android.systemui.qs.composefragment.SceneKeys.QuickSettings
 import com.android.systemui.qs.composefragment.SceneKeys.debugName
@@ -176,9 +184,10 @@ import com.android.systemui.qs.panels.ui.compose.EditMode
 import com.android.systemui.qs.panels.ui.compose.QsCirclesMediaRow
 import com.android.systemui.qs.panels.ui.compose.QuickQuickSettings
 import com.android.systemui.qs.panels.ui.compose.TileGrid
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.ColorOSBackdrop
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.ColorOSSwitchArc
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.InfiniteGridLayout
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalColorOSQsStyle
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalColorOSSwitchArc
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalQsBrightness
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalNothingQsOsColors
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalNothingQsStyle
@@ -190,6 +199,7 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.NothingSliderKind
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberNothingLayout
 import com.android.systemui.qs.panels.ui.compose.QsStyleSliderFrame
 import com.android.systemui.qs.panels.ui.compose.qsSliderStyle
+import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButton
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.QuickSettingsShade.systemGestureExclusionInShade
@@ -197,6 +207,7 @@ import com.android.systemui.qs.ui.composable.QuickSettingsTheme
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shade.domain.interactor.ShadeAnimationInteractor
+import com.android.systemui.shade.ui.composable.QuickSettingsOverlayHeader
 import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.statusbar.policy.ConfigurationController.ConfigurationListener
 import com.android.systemui.util.LifecycleFragment
@@ -248,12 +259,26 @@ constructor(
 
     private val qqsVisible = MutableStateFlow(false)
     private val qqsPositionOnRoot = Rect()
+    private val qsContentPositionOnRoot = Rect()
+    private var dualShadeLayout by mutableStateOf(false)
+    private var switchArcProgress by mutableFloatStateOf(-1f)
+    private var switchArcFromQs by mutableStateOf(false)
+    private val colorOSSwitchArc = ColorOSSwitchArc({ switchArcProgress }, { switchArcFromQs })
     private val composeViewPositionOnScreen = Rect()
     private val scrollState = ScrollState(0)
     private val locationTemp = IntArray(2)
     private var bottomBarPositionInRoot = IntRect(IntOffset(0, 0), 0)
     private var bottomContentPadding by mutableIntStateOf(0)
     private var colorOSQsStyle by mutableStateOf(false)
+
+    /** The MyUI, Harmony and One UI panels have their own tiles and sliders too, so QQS fades out. */
+    private var myUiQsStyle by mutableStateOf(false)
+
+    /**
+     * Whether the One UI panel is picked. Its collapsed shade draws the One UI brightness pill, so
+     * the slider moves into the panel instead of fading out.
+     */
+    private var oneUiQsStyle by mutableStateOf(false)
 
     /**
      * Whether the Nothing style draws its sliders inside the tile grid, so the QS scene has no
@@ -270,11 +295,15 @@ constructor(
     /** Media sessions for the ColorOS-style QS media card. */
     private val colorOSMediaSessions = ColorOSMediaSessions()
 
-    /** The session the Remix Media tile draws while the media controls are not in compose. */
+    /**
+     * The session the Remix Media tile and the media cards of the styled panels draw while the
+     * media controls are not in compose.
+     */
     private val legacyMediaSource =
         LegacyMediaSource(
             current = { colorOSMediaSessions.current },
             open = { intent -> activityStarter.postStartActivityDismissingKeyguard(intent) },
+            outputSwitcher = { mediaData -> showMediaOutput(mediaData) },
         )
 
     /**
@@ -329,6 +358,13 @@ constructor(
                                 qsPanelStyleRepository.style.collectAsStateWithLifecycle()
                             val colorOSStyle = panelStyle == QsPanelStyle.COLOROS
                             SideEffect { colorOSQsStyle = colorOSStyle }
+                            val myUiStyle =
+                                panelStyle == QsPanelStyle.MYUI ||
+                                    panelStyle == QsPanelStyle.HARMONY ||
+                                    panelStyle == QsPanelStyle.ONEUI
+                            SideEffect { myUiQsStyle = myUiStyle }
+                            val oneUiStyle = panelStyle == QsPanelStyle.ONEUI
+                            SideEffect { oneUiQsStyle = oneUiStyle }
                             val nothingStyle = panelStyle == QsPanelStyle.NOTHING
                             val remixStyle = panelStyle == QsPanelStyle.REMIX
                             val remixLook by
@@ -340,6 +376,8 @@ constructor(
                             CompositionLocalProvider(
                                 LocalQsPanelStyle provides panelStyle,
                                 LocalColorOSQsStyle provides colorOSStyle,
+                                LocalColorOSSwitchArc provides
+                                    (if (colorOSStyle) colorOSSwitchArc else null),
                                 LocalNothingQsStyle provides nothingStyle,
                                 LocalRemixQsStyle provides remixStyle,
                                 LocalQsStyle provides
@@ -407,7 +445,6 @@ constructor(
 
     @Composable
     private fun Content(modifier: Modifier = Modifier) {
-        val launchProgress by shadeAnimationInteractor.launchProgress.collectAsStateWithLifecycle()
         PlatformTheme(isDarkTheme = if (notificationShadeBlur()) isSystemInDarkTheme() else true) {
             ProvideShortcutHelperIndication(interactionsConfig = interactionsConfig()) {
                 Box(
@@ -436,23 +473,8 @@ constructor(
                             // ComposeView is made alpha 0, but touches are still being captured
                             // by the composables.
                             .thenIf(viewModel.showingMirror) { Modifier.gesturesDisabled() }
+                            .switchArc()
                 ) {
-                    // The glass behind the whole shade in the ColorOS style, in place of the
-                    // color of the scrim (see ScrimController). It follows the shade, not the
-                    // panel, so it is also there with only the notifications and QQS down.
-                    if (LocalColorOSQsStyle.current && notificationShadeBlur()) {
-                        ColorOSBackdrop(
-                            alpha = {
-                                if (viewModel.isQsVisibleAndAnyShadeExpanded) {
-                                    viewModel.panelExpansionFraction *
-                                        colorOSLaunchGlassFade(launchProgress)
-                                } else {
-                                    0f
-                                }
-                            },
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    }
                     CollapsableQuickSettingsSTL()
                 }
             }
@@ -483,14 +505,19 @@ constructor(
                             // QQS fades out and the panel fades/slides in.
                             quickQuickSettingsToQuickSettings(
                                 animateTilesExpansion = {
-                                    viewModel.animateTilesExpansion && !colorOSQsStyle
+                                    viewModel.animateTilesExpansion &&
+                                        !colorOSQsStyle &&
+                                        !myUiQsStyle
                                 },
                                 // The ColorOS panel has its own slider, and the Nothing one draws its
-                                // sliders in the grid, so the QQS one fades out.
+                                // sliders in the grid, so the QQS one fades out. The One UI one is
+                                // the same pill in both scenes, so it moves into the panel.
                                 fadeOutBrightnessSlider = {
-                                    colorOSQsStyle || nothingSlidersInGrid
+                                    colorOSQsStyle ||
+                                        (myUiQsStyle && !oneUiQsStyle) ||
+                                        nothingSlidersInGrid
                                 },
-                                fadeOutQqsTiles = { colorOSQsStyle },
+                                fadeOutQqsTiles = { colorOSQsStyle || myUiQsStyle },
                             )
                         }
                         to(SceneKeys.EditMode) {
@@ -782,6 +809,45 @@ constructor(
         return qqsVisible.value
     }
 
+    override fun setDualShade(dualShade: Boolean) {
+        dualShadeLayout = dualShade
+    }
+
+    override fun setDualShadeSwitchArc(progress: Float, fromQs: Boolean) {
+        switchArcProgress = progress
+        switchArcFromQs = fromQs
+    }
+
+    /**
+     * Moves the panel with a running dual shade switch as the notification rows bow with it
+     * (Lunaris' panel row offset): the panel trails the switch by the depth of its middle on
+     * screen, in one piece. Drawing it in thin bands, each shifted by its own depth, cut the
+     * tiles, sliders and text in between apart mid-switch. The ColorOS panel bows its rows
+     * itself, see colorOSSwitchArc.
+     */
+    @Composable
+    private fun Modifier.switchArc(): Modifier {
+        val rootView = LocalView.current.rootView
+        var topInWindow by remember { mutableFloatStateOf(0f) }
+        return onGloballyPositioned { topInWindow = it.positionInWindow().y }
+            .drawWithContent {
+                val progress = switchArcProgress
+                if (progress < 0f || size.height <= 0f || colorOSQsStyle) {
+                    drawContent()
+                    return@drawWithContent
+                }
+                val rootHeight = rootView.height.coerceAtLeast(1).toFloat()
+                val depth = (topInWindow + size.height / 2f) / rootHeight
+                val shift =
+                    LunarisQsMotion.panelRowOffset(progress, switchArcFromQs, depth, size.width)
+                translate(left = shift) { this@drawWithContent.drawContent() }
+            }
+    }
+
+    override fun isPointInContent(x: Float, y: Float): Boolean {
+        return qsContentPositionOnRoot.contains(x.toInt(), y.toInt())
+    }
+
     override fun setQSContentPaddingBottom(padding: Int) {
         bottomContentPadding = padding
     }
@@ -841,8 +907,20 @@ constructor(
 
     @Composable
     private fun ContentScope.QuickQuickSettingsElement(modifier: Modifier = Modifier) {
+        val launchProgress by shadeAnimationInteractor.launchProgress.collectAsStateWithLifecycle()
         val qqsPadding = viewModel.qqsHeaderHeight
         val bottomPadding = viewModel.qqsBottomPadding
+        // The ColorOS collapsed header runs below its fixed height with the large clock and the
+        // carrier row, so what is under it starts that much lower. A large screen header (no qqs
+        // padding) is not changed by the style.
+        val colorOSHeaderExtra =
+            if (LocalColorOSQsStyle.current && qqsPadding > 0) {
+                with(LocalDensity.current) {
+                    dimensionResource(R.dimen.qqs_coloros_header_extra).roundToPx()
+                }
+            } else {
+                0
+            }
         DisposableEffect(Unit) {
             qqsVisible.value = true
 
@@ -878,7 +956,10 @@ constructor(
                             val placeable = measurable.measure(constraints)
                             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                         }
-                        .padding(top = { qqsPadding }, bottom = { bottomPadding })
+                        .padding(
+                            top = { qqsPadding + colorOSHeaderExtra },
+                            bottom = { bottomPadding },
+                        )
             ) {
                 // When always compose is false, this will always be true, and we'll be
                 // listening whenever this is composed. When always compose is true, we
@@ -926,8 +1007,23 @@ constructor(
                     }
 
                 val BrightnessSlider: @Composable () -> Unit = {
-                    Element(Elements.BrightnessSlider, modifier = modifier) {
-                        BrightnessSlider(viewModel, layoutState)
+                    if (LocalQsPanelStyle.current == QsPanelStyle.ONEUI) {
+                        // The One UI pill of the panel, so the collapsed shade does not show the
+                        // stock slider and it keeps its shape as it moves into the panel.
+                        Element(
+                            Elements.BrightnessSlider,
+                            modifier =
+                                Modifier.fillMaxWidth().height { OneUiSliderHeight.roundToPx() },
+                        ) {
+                            OneUiBrightnessSlider(
+                                viewModel.containerViewModel.brightnessSliderViewModel,
+                                Modifier.fillMaxSize(),
+                            )
+                        }
+                    } else {
+                        Element(Elements.BrightnessSlider, modifier = modifier) {
+                            BrightnessSlider(viewModel, layoutState)
+                        }
                     }
                 }
                 if (viewModel.isQsEnabled) {
@@ -940,16 +1036,195 @@ constructor(
                                 )
                                 .padding(horizontal = qsHorizontalMargin())
                     ) {
-                        QuickQuickSettingsLayout(
-                            brightness = if (viewModel.brightnessInGrid) { {} } else BrightnessSlider,
-                            tiles = Tiles,
-                            media = Media,
-                            mediaInRow = viewModel.qqsMediaInRow,
-                        )
+                        // The MyUI and Harmony panels keep their header on screen while QS
+                        // collapses, so the collapsed shade is the top of the panel.
+                        val headerStyle = styledHeaderStyle()
+                        if (headerStyle != null) {
+                            // As with ColorOS, the notifications side of the dual shade has no
+                            // quick settings, only the slim header above it.
+                            if (!dualShadeLayout) {
+                                PanelStyleHeader(headerStyle, title = false)
+                            }
+                        } else if (LocalColorOSQsStyle.current) {
+                            // The top of the ColorOS panel. The notifications side of the dual
+                            // shade has no quick settings at all, as on ColorOS, where the
+                            // control center is a shade of its own.
+                            if (!dualShadeLayout) {
+                                ColorOSCollapsedQuickSettings(isListening, { launchProgress })
+                            }
+                        } else {
+                            QuickQuickSettingsLayout(
+                                brightness =
+                                    if (viewModel.brightnessInGrid) { {} } else BrightnessSlider,
+                                tiles = Tiles,
+                                media = Media,
+                                mediaInRow = viewModel.qqsMediaInRow,
+                            )
+                        }
                     }
                 }
             }
             Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+
+    /**
+     * The edit button of the MyUI, Harmony and One UI panels. They draw their own tiles, so the
+     * button the stock grid shows by its page indicator is missing; PenguinOS puts it at the end
+     * under these panels, or [atTop] over them in the dual shade.
+     */
+    @Composable
+    private fun StyledPanelEditButton(atTop: Boolean = false) {
+        val editButton =
+            rememberViewModel("StyledPanelEditButton") {
+                viewModel.editModeButtonViewModelFactory.create()
+            }
+        Row(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(top = if (atTop) 0.dp else 8.dp, bottom = if (atTop) 8.dp else 0.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            EditModeButton(
+                viewModel = editButton,
+                isVisible = viewModel.isQsVisibleAndAnyShadeExpanded,
+            )
+        }
+    }
+
+    /**
+     * The quick settings of the collapsed shade in the ColorOS style: the top modules of the
+     * panel, with the same media card, and the stock media host hidden under it so the media
+     * animation of the shade still has a place to land.
+     */
+    @Composable
+    private fun ContentScope.ColorOSCollapsedQuickSettings(
+        isListening: () -> Boolean,
+        launchProgress: () -> Float,
+    ) {
+        val containerViewModel = viewModel.containerViewModel
+        ColorOSQuickQuickSettings(
+            tiles = containerViewModel.tileGridViewModel.tileViewModels,
+            infiniteGridLayout = infiniteGridLayout,
+            brightnessViewModel = containerViewModel.brightnessSliderViewModel,
+            audioVolumeInteractor = audioVolumeInteractor,
+            showMedia = viewModel.qqsMediaVisible && colorOSMediaSessions.current != null,
+            media = { mediaModifier -> ColorOSMedia(mediaModifier) },
+            mediaHost = { hostModifier ->
+                if (viewModel.qqsMediaVisible) {
+                    MediaObject(
+                        mediaHost = viewModel.qqsMediaHost,
+                        modifier = hostModifier.graphicsLayer { alpha = 0f },
+                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                        mediaPresentationStyle = MediaPresentationStyle.Compressed,
+                        onSwipeToDismiss = viewModel::onMediaSwipeToDismiss,
+                        behavior = viewModel.qqsMediaUiBehavior,
+                        visible = isListening,
+                        location = Media.Location.SHADE,
+                        expansion = { 0f },
+                    )
+                }
+            },
+            listening = isListening,
+            // The same margins as the panel, so the modules line up with its top.
+            modifier = Modifier.padding(horizontal = 23.dp),
+            // The glass fades out with the collapsed shade as the panel takes over.
+            glassAlpha = {
+                if (viewModel.isQsVisibleAndAnyShadeExpanded && !viewModel.isEditing) {
+                    viewModel.viewAlpha *
+                        (1f - viewModel.expansionState.progress) *
+                        colorOSLaunchGlassFade(launchProgress())
+                } else {
+                    0f
+                }
+            },
+            expansion = { viewModel.panelExpansionFraction },
+            onOpenDevices = {
+                activityStarter.postStartActivityDismissingKeyguard(
+                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
+                    /* delay= */ 0,
+                )
+            },
+        )
+    }
+
+    /** The ColorOS media card of the playing session, in the panel and the collapsed shade. */
+    @Composable
+    private fun ColorOSMedia(mediaModifier: Modifier) {
+        val data = colorOSMediaSessions.current ?: return
+        val colorOSArtFill by
+            qsPanelStyleRepository.colorOSMediaArtFill.collectAsStateWithLifecycle()
+        ColorOSMediaCard(
+            data = data,
+            artFill = colorOSArtFill,
+            onOpen = { intent -> activityStarter.postStartActivityDismissingKeyguard(intent) },
+            onOutputSwitcher = ::showMediaOutput,
+            modifier = mediaModifier,
+        )
+    }
+
+    /**
+     * Same as the stock player: the app's own output intent when it has one, the system output
+     * switcher otherwise.
+     */
+    private fun showMediaOutput(mediaData: MediaData) {
+        val deviceIntent = mediaData.device?.intent
+        if (deviceIntent != null) {
+            if (deviceIntent.isActivity) {
+                activityStarter.postStartActivityDismissingKeyguard(deviceIntent)
+            }
+        } else {
+            mediaOutputDialogManager.createAndShow(
+                mediaData.packageName,
+                /* aboveStatusBar= */ true,
+                /* view= */ null,
+                UserHandle.getUserHandleForUid(mediaData.appUid),
+                mediaData.token,
+                /* useSystemColors= */ false,
+            )
+        }
+    }
+
+    /** The panel style whose header stays on screen as QS collapses, or null for the others. */
+    @Composable
+    private fun styledHeaderStyle(): QsPanelStyle? =
+        LocalQsPanelStyle.current?.takeIf { it == QsPanelStyle.MYUI || it == QsPanelStyle.HARMONY }
+
+    /**
+     * The top of the MyUI and Harmony panels, the same in the collapsed shade and in the panel. It
+     * is one element of both scenes, so it stays where it is while the rest of the panel fades in
+     * under it. The Harmony title belongs to the panel alone and fades in with it.
+     */
+    @Composable
+    private fun ContentScope.PanelStyleHeader(style: QsPanelStyle, title: Boolean) {
+        val containerViewModel = viewModel.containerViewModel
+        val tiles = containerViewModel.tileGridViewModel.tileViewModels
+        val interactive = viewModel.isQsVisibleAndAnyShadeExpanded
+        Column(Modifier.fillMaxWidth()) {
+            if (title && style == QsPanelStyle.HARMONY) {
+                HarmonyTitle(Modifier.graphicsLayer { alpha = viewModel.expansionState.progress })
+            }
+            Element(PanelStyleHeaderKey, Modifier) {
+                if (style == QsPanelStyle.MYUI) {
+                    MyUiHeader(
+                        tiles = tiles,
+                        brightnessViewModel = containerViewModel.brightnessSliderViewModel,
+                        audioVolumeInteractor = audioVolumeInteractor,
+                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                        mediaBehavior = viewModel.qsMediaUiBehavior,
+                        showMedia = viewModel.qsMediaVisible,
+                        interactive = interactive,
+                    )
+                } else {
+                    HarmonyHeader(
+                        tiles = tiles,
+                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                        mediaBehavior = viewModel.qsMediaUiBehavior,
+                        showMedia = viewModel.qsMediaVisible,
+                        interactive = interactive,
+                    )
+                }
+            }
         }
     }
 
@@ -982,12 +1257,46 @@ constructor(
                     R.dimen.qs_panel_padding_top
                 }
             )
+        val dualShadeTopMargin = dimensionResource(R.dimen.dual_shade_notifications_top_margin)
         Column(
             modifier =
                 modifier.collapseExpandSemanticAction(
                     stringResource(id = R.string.accessibility_quick_settings_collapse)
                 )
         ) {
+            val headerStyle = styledHeaderStyle()
+            // In the dual shade the edit button of the styled panels stays at the top, above the
+            // scroller, as the toolbar of AOSP's dual shade does, instead of at the end.
+            val topEditButton =
+                dualShadeLayout &&
+                    (headerStyle != null || LocalQsPanelStyle.current == QsPanelStyle.ONEUI)
+            if (viewModel.isQsEnabled && (headerStyle != null || topEditButton)) {
+                // Under the expanded shade header, where the scroller would start the panel.
+                Box(
+                    Modifier.padding(
+                            top = {
+                                qqsPadding +
+                                    (if (colorOSHeader || dualShadeLayout) 0
+                                    else qsExtraPadding.roundToPx()) +
+                                    if (dualShadeLayout) dualShadeTopMargin.roundToPx() else 0
+                            }
+                        )
+                        .padding(horizontal = qsHorizontalMargin())
+                ) {
+                    Column {
+                        if (topEditButton) {
+                            // The carrier and the battery estimate, as AOSP's dual shade opens
+                            // its quick settings side with, above the toolbar.
+                            QuickSettingsOverlayHeader(
+                                viewModel = viewModel.containerViewModel.shadeHeaderViewModel
+                            )
+                            Spacer(Modifier.height { QuickSettingsShade.Dimensions.ShortPadding.roundToPx() })
+                            StyledPanelEditButton(atTop = true)
+                        }
+                        if (headerStyle != null) PanelStyleHeader(headerStyle, title = true)
+                    }
+                }
+            }
             if (viewModel.isQsEnabled) {
                 Element(Elements.QuickSettingsContent, modifier = Modifier.weight(1f)) {
                     // scrollState never changes
@@ -1042,10 +1351,31 @@ constructor(
                         Spacer(
                             modifier =
                                 Modifier.height {
-                                    qqsPadding +
-                                        if (colorOSHeader) 0 else qsExtraPadding.roundToPx()
+                                    // The header of these panels is drawn above the scroller.
+                                    if (headerStyle != null || topEditButton) {
+                                        0
+                                    } else {
+                                        qqsPadding +
+                                            (if (colorOSHeader || dualShadeLayout) 0
+                                            else qsExtraPadding.roundToPx()) +
+                                            if (dualShadeLayout) {
+                                                dualShadeTopMargin.roundToPx()
+                                            } else {
+                                                0
+                                            }
+                                    }
                                 }
                         )
+                        // As in AOSP's dual shade, the quick settings side of the panels
+                        // without a header of their own opens with the carrier and the battery
+                        // estimate under the slim header.
+                        if (dualShadeLayout && LocalQsPanelStyle.current in AospHeaderStyles) {
+                            QuickSettingsOverlayHeader(
+                                viewModel = containerViewModel.shadeHeaderViewModel,
+                                modifier = Modifier.padding(horizontal = qsHorizontalMargin()),
+                            )
+                            Spacer(Modifier.height { QuickSettingsShade.Dimensions.ShortPadding.roundToPx() })
+                        }
                         val BrightnessSlider: @Composable () -> Unit = {
                             Element(Elements.BrightnessSlider, modifier = modifier) {
                                 BrightnessSlider(viewModel, layoutState)
@@ -1096,9 +1426,23 @@ constructor(
                         Box(
                             modifier =
                                 Modifier.fillMaxWidth()
+                                    .onGloballyPositioned { coordinates ->
+                                        val (left, top) = coordinates.positionInRoot().round()
+                                        qsContentPositionOnRoot.set(
+                                            left,
+                                            top,
+                                            left + coordinates.size.width,
+                                            top + coordinates.size.height,
+                                        )
+                                    }
                                     .sysuiResTag(ResIdTags.quickSettingsPanel)
                                     .padding(
-                                        top = QuickSettingsShade.Dimensions.VerticalPadding,
+                                        top =
+                                            if (dualShadeLayout) {
+                                                0.dp
+                                            } else {
+                                                QuickSettingsShade.Dimensions.VerticalPadding
+                                            },
                                         start = qsHorizontalMargin(),
                                         end = qsHorizontalMargin(),
                                     )
@@ -1160,49 +1504,7 @@ constructor(
                                                 )
                                             }
                                         },
-                                        media = { mediaModifier ->
-                                            colorOSMediaSessions.current?.let { data ->
-                                                val colorOSArtFill by
-                                                    qsPanelStyleRepository.colorOSMediaArtFill
-                                                        .collectAsStateWithLifecycle()
-                                                ColorOSMediaCard(
-                                                    data = data,
-                                                    artFill = colorOSArtFill,
-                                                    onOpen = { intent ->
-                                                        activityStarter
-                                                            .postStartActivityDismissingKeyguard(
-                                                                intent
-                                                            )
-                                                    },
-                                                    onOutputSwitcher = { mediaData ->
-                                                        // Same as the stock player: the app's own
-                                                        // output intent when it has one, the
-                                                        // system output switcher otherwise.
-                                                        val deviceIntent = mediaData.device?.intent
-                                                        if (deviceIntent != null) {
-                                                            if (deviceIntent.isActivity) {
-                                                                activityStarter
-                                                                    .postStartActivityDismissingKeyguard(
-                                                                        deviceIntent
-                                                                    )
-                                                            }
-                                                        } else {
-                                                            mediaOutputDialogManager.createAndShow(
-                                                                mediaData.packageName,
-                                                                /* aboveStatusBar= */ true,
-                                                                /* view= */ null,
-                                                                UserHandle.getUserHandleForUid(
-                                                                    mediaData.appUid
-                                                                ),
-                                                                mediaData.token,
-                                                                /* useSystemColors= */ false,
-                                                            )
-                                                        }
-                                                    },
-                                                    modifier = mediaModifier,
-                                                )
-                                            }
-                                        },
+                                        media = { mediaModifier -> ColorOSMedia(mediaModifier) },
                                         listening = isListening,
                                         // ColorOS 17 uses ~39dp side margins; the stock QS
                                         // margin already gives ~16dp, so add the rest.
@@ -1252,6 +1554,76 @@ constructor(
                                             }
                                         },
                                     )
+                                }
+                            } else if (LocalQsPanelStyle.current == QsPanelStyle.MYUI) {
+                                Column {
+                                    MyUiQuickSettingsLayout(
+                                        showHeader = false,
+                                        tiles = containerViewModel.tileGridViewModel.tileViewModels,
+                                        brightnessViewModel =
+                                            containerViewModel.brightnessSliderViewModel,
+                                        audioVolumeInteractor = audioVolumeInteractor,
+                                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                                        mediaBehavior = viewModel.qsMediaUiBehavior,
+                                        showMedia = viewModel.qsMediaVisible,
+                                        interactive = viewModel.isQsVisibleAndAnyShadeExpanded,
+                                    )
+                                    if (!topEditButton) StyledPanelEditButton()
+                                }
+                            } else if (LocalQsPanelStyle.current == QsPanelStyle.HARMONY) {
+                                Column {
+                                    HarmonyQuickSettingsLayout(
+                                        showHeader = false,
+                                        tiles = containerViewModel.tileGridViewModel.tileViewModels,
+                                        brightness = {
+                                            Element(Elements.BrightnessSlider, modifier = modifier) {
+                                                BrightnessSlider(
+                                                    viewModel,
+                                                    layoutState,
+                                                    dimensions =
+                                                        BrightnessSliderDimensions.Default.copy(
+                                                            trackHeight = 56.dp,
+                                                            verticalPadding = 0.dp,
+                                                            backgroundRoundedCorner = 28.dp,
+                                                        ),
+                                                )
+                                            }
+                                        },
+                                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                                        mediaBehavior = viewModel.qsMediaUiBehavior,
+                                        showMedia = viewModel.qsMediaVisible,
+                                        interactive = viewModel.isQsVisibleAndAnyShadeExpanded,
+                                    )
+                                    if (!topEditButton) StyledPanelEditButton()
+                                }
+                            } else if (LocalQsPanelStyle.current == QsPanelStyle.ONEUI) {
+                                val largeTiles by
+                                    viewModel.quickQuickSettingsViewModel.iconTilesViewModel
+                                        .largeTiles
+                                        .collectAsStateWithLifecycle()
+                                Column {
+                                    OneUiQuickSettingsPanel(
+                                        tiles = containerViewModel.tileGridViewModel.tileViewModels,
+                                        largeTileSpecs = largeTiles.map { it.spec }.toSet(),
+                                        // The One UI pill, so brightness looks like the volume
+                                        // row under it.
+                                        brightness = {
+                                            Element(
+                                                Elements.BrightnessSlider,
+                                                modifier = Modifier.fillMaxSize(),
+                                            ) {
+                                                OneUiBrightnessSlider(
+                                                    containerViewModel.brightnessSliderViewModel,
+                                                    Modifier.fillMaxSize(),
+                                                )
+                                            }
+                                        },
+                                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                                        mediaBehavior = viewModel.qsMediaUiBehavior,
+                                        showMedia = viewModel.qsMediaVisible,
+                                        interactive = viewModel.isQsVisibleAndAnyShadeExpanded,
+                                    )
+                                    if (!topEditButton) StyledPanelEditButton()
                                 }
                             } else {
                                 // The Nothing style draws the sliders inside its tile grid when
@@ -1851,6 +2223,7 @@ private fun ContentScope.MediaObject(
                 modifier = modifier,
                 factory = {
                     mediaHost.hostView.apply {
+                        (parent as? ViewGroup)?.removeView(this)
                         layoutParams =
                             FrameLayout.LayoutParams(
                                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1930,6 +2303,9 @@ fun QuickSettingsLayout(
                 Box(modifier = Modifier.weight(1f)) { tiles() }
                 Box(modifier = Modifier.weight(1f)) { media() }
             }
+            if (showSlider != 0 && !sliderAtTop) {
+                brightness()
+            }
         } else {
             if (mediaAbove) {
                 media()
@@ -1948,12 +2324,19 @@ fun QuickSettingsLayout(
 /** Padding under the content of the Quick Settings scroller. */
 private val ColorOSBottomPadding = 8.dp
 
+/** The header of the MyUI and Harmony panels, which both scenes of the QS layout draw. */
+private val PanelStyleHeaderKey = ElementKey("QuickSettingsPanelStyleHeader")
+
 private object ResIdTags {
     const val quickSettingsPanel = "quick_settings_panel"
     const val quickQsPanel = "quick_qs_panel"
     const val qsScroll = "expanded_qs_scroll_view"
     const val qsFooterActions = "qs_footer_actions"
 }
+
+/** The panel styles that keep AOSP's shade headers, having none of their own. */
+private val AospHeaderStyles =
+    setOf(QsPanelStyle.DEFAULT, QsPanelStyle.CLASSIC, QsPanelStyle.NOTHING, QsPanelStyle.REMIX)
 
 @Composable private fun qsHorizontalMargin() = dimensionResource(id = R.dimen.qs_horizontal_margin)
 

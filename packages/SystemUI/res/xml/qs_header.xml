@@ -37,7 +37,7 @@
         android:id="@+id/custom_clock">
         <Layout
             android:layout_width="wrap_content"
-            android:layout_height="@dimen/large_screen_shade_header_min_height"
+            android:layout_height="wrap_content"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/privacy_container"
             app:layout_constraintBottom_toBottomOf="@id/carrier_group"
@@ -101,4 +101,17 @@
             />
     </Constraint>
 
+    <!-- Only the ColorOS collapsed header shows it -->
+    <Constraint
+        android:id="@+id/coloros_notification_settings">
+        <Layout
+            android:layout_width="@dimen/qqs_coloros_settings_size"
+            android:layout_height="@dimen/qqs_coloros_settings_size"
+            app:layout_constraintEnd_toEndOf="@id/end_guide"
+            app:layout_constraintTop_toTopOf="parent"
+            />
+        <PropertySet
+            android:visibility="gone"
+            />
+    </Constraint>
 </ConstraintSet>

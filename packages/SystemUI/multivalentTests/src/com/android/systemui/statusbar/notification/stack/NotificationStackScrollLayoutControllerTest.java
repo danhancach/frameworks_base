@@ -902,14 +902,14 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
         // Height updates must not brighten notifications while keyguard is fading out.
         mController.setMaxAlphaForKeyguard(0.4f, "test");
         mController.setMaxAlphaFromView(0.6f);
-        mController.setMaxAlphaForQuickQs(1.0f);
-        mController.setMaxAlphaForQuickQs(0.0f);
-        mController.setMaxAlphaForQuickQs(1.0f);
+        mController.setMaxAlphaForQsExpand(1.0f);
+        mController.setMaxAlphaForQsExpand(0.0f);
+        mController.setMaxAlphaForQsExpand(1.0f);
 
         // Releasing Quick-QS must also preserve the brightness mirror's independent cap.
         mController.setMaxAlphaForKeyguard(1.0f, "test");
-        mController.setMaxAlphaForQuickQs(0.0f);
-        mController.setMaxAlphaForQuickQs(1.0f);
+        mController.setMaxAlphaForQsExpand(0.0f);
+        mController.setMaxAlphaForQsExpand(1.0f);
         mController.setMaxAlphaFromView(1.0f);
 
         ArgumentCaptor<Float> alpha = ArgumentCaptor.forClass(Float.class);

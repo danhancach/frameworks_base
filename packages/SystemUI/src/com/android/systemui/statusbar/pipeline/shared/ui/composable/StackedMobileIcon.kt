@@ -50,8 +50,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.android.systemui.common.ui.compose.load
+import com.android.systemui.cos.CosFeature
+import com.android.systemui.cos.rememberCosFeature
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.pipeline.mobile.ui.model.DualSim
@@ -61,6 +64,11 @@ import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobil
 import com.android.systemui.statusbar.connectivity.ThemeIconController
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.BarsLevelIncrementSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.BarsVerticalPaddingSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.CosBarsVerticalPaddingSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.CosHorizontalPaddingFiveBarsSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.CosHorizontalPaddingFourBarsSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.CosIconWidthFiveBarsSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.CosIconWidthFourBarsSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.ExclamationCutoutRadiusSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.ExclamationDiameterSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.ExclamationHeightSp
@@ -68,6 +76,9 @@ import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobil
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.ExclamationVerticalSpacing
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.HorizontalPaddingFiveBarsSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.HorizontalPaddingFourBarsSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.HdBadgeHeightSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.HdBadgePaddingTopSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.HdSlotFontSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.IconHeightSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.IconPaddingSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.IconSpacingSp
@@ -77,6 +88,13 @@ import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobil
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.RoamingIconHeightSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.RoamingIconPaddingTopSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.SecondaryBarHeightSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.RatLabelFontSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.RatLabelHeightSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.ActivityChevronWidthSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.ActivityChevronHeightSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.ActivityChevronGapSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.ActivityChevronStrokeSp
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.RatLabelEndPaddingSp
 import kotlin.math.max
 
 /**
@@ -96,29 +114,42 @@ fun StackedMobileIcon(viewModel: StackedMobileIconViewModel, modifier: Modifier 
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.padding(horizontal = padding),
     ) {
-        if (viewModel.activityContainerVisible) {
-            ActivityIndicators(
-                isActivityInVisible = viewModel.activityInVisible,
-                isActivityOutVisible = viewModel.activityOutVisible,
+        if (rememberCosFeature(CosFeature.MobileIcons)) {
+            CosNetworkTypeLabel(
+                networkTypeIcon = viewModel.networkTypeIcon,
+                ratContext = viewModel.mobileContext ?: LocalContext.current,
+                activityVisible = viewModel.activityContainerVisible,
+                activityIn = viewModel.activityInVisible,
+                activityOut = viewModel.activityOutVisible,
                 color = contentColor,
             )
-        }
-
-        viewModel.networkTypeIcon?.let {
-            // Provide the RAT context needed for the resource overlays
-            val ratContext = viewModel.mobileContext ?: LocalContext.current
-            CompositionLocalProvider(LocalContext provides ratContext) {
-                val height = with(LocalDensity.current) { IconHeightSp.toDp() }
-                val paddingEnd = with(LocalDensity.current) { RatIndicatorPaddingSp.toDp() }
-                Image(
-                    painter = painterResource(it.resId),
-                    contentDescription = it.contentDescription?.load(),
-                    modifier = Modifier.height(height).padding(end = paddingEnd),
-                    colorFilter = ColorFilter.tint(contentColor, BlendMode.SrcIn),
-                    contentScale = ContentScale.FillHeight,
+        } else {
+            if (viewModel.activityContainerVisible) {
+                ActivityIndicators(
+                    isActivityInVisible = viewModel.activityInVisible,
+                    isActivityOutVisible = viewModel.activityOutVisible,
+                    color = contentColor,
                 )
             }
+
+            viewModel.networkTypeIcon?.let {
+                // Provide the RAT context needed for the resource overlays
+                val ratContext = viewModel.mobileContext ?: LocalContext.current
+                CompositionLocalProvider(LocalContext provides ratContext) {
+                    val height = with(LocalDensity.current) { IconHeightSp.toDp() }
+                    val paddingEnd = with(LocalDensity.current) { RatIndicatorPaddingSp.toDp() }
+                    Image(
+                        painter = painterResource(it.resId),
+                        contentDescription = it.contentDescription?.load(),
+                        modifier = Modifier.height(height).padding(end = paddingEnd),
+                        colorFilter = ColorFilter.tint(contentColor, BlendMode.SrcIn),
+                        contentScale = ContentScale.FillHeight,
+                    )
+                }
+            }
         }
+
+        viewModel.hdSlot?.let { slot -> StackedHdBadge(slot = slot, color = contentColor) }
 
         StackedMobileIcon(
             viewModel = dualSim,
@@ -135,6 +166,52 @@ fun StackedMobileIcon(viewModel: StackedMobileIconViewModel, modifier: Modifier 
                 modifier = Modifier.height(height).offset(y = paddingTop),
                 colorFilter = ColorFilter.tint(contentColor, BlendMode.SrcIn),
                 contentScale = ContentScale.FillHeight,
+            )
+        }
+    }
+}
+
+/**
+ * The HD calling badge of the stacked icon, the one the single SIM icon shows. With [slot] 0 both
+ * SIMs have HD calling; otherwise only the SIM in that slot does, and its number sits at the top
+ * end of the badge, so the badge keeps its size and still tells which SIM is missing it.
+ */
+@Composable
+private fun StackedHdBadge(slot: Int, color: Color) {
+    val density = LocalDensity.current
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier.height(with(density) { IconHeightSp.toDp() }),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_hd_calling),
+            contentDescription = null,
+            modifier =
+                Modifier.padding(top = with(density) { HdBadgePaddingTopSp.toDp() })
+                    .height(with(density) { HdBadgeHeightSp.toDp() }),
+            colorFilter = ColorFilter.tint(color, BlendMode.SrcIn),
+            contentScale = ContentScale.FillHeight,
+        )
+        if (slot > 0) {
+            androidx.compose.material3.Text(
+                text = slot.toString(),
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                style =
+                    androidx.compose.ui.text.TextStyle(
+                        fontSize = HdSlotFontSp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        lineHeight = HdSlotFontSp,
+                        platformStyle =
+                            androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle =
+                            androidx.compose.ui.text.style.LineHeightStyle(
+                                alignment =
+                                    androidx.compose.ui.text.style.LineHeightStyle.Alignment.Top,
+                                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                            ),
+                    ),
             )
         }
     }
@@ -221,7 +298,13 @@ private fun StackedMobileIconCanvas(
 ) {
     // Removing 1 to get the real number of bars
     val numberOfBars = max(viewModel.primary.numberOfLevels, viewModel.secondary.numberOfLevels) - 1
-    val dimensions = if (numberOfBars == 5) FiveBarsDimensions else FourBarsDimensions
+    val cos = rememberCosFeature(CosFeature.MobileIcons)
+    val dimensions =
+        if (cos) {
+            if (numberOfBars == 5) CosFiveBarsDimensions else CosFourBarsDimensions
+        } else {
+            if (numberOfBars == 5) FiveBarsDimensions else FourBarsDimensions
+        }
     val iconSize =
         with(LocalDensity.current) { dimensions.totalWidth.toDp() to IconHeightSp.toDp() }
 
@@ -234,13 +317,39 @@ private fun StackedMobileIconCanvas(
     ) {
         val rtl = layoutDirection == LayoutDirection.Rtl
         scale(if (rtl) -1f else 1f, 1f) {
-            val verticalPaddingPx = BarsVerticalPaddingSp.roundToPx()
-            val horizontalPaddingPx = dimensions.barsHorizontalPadding.roundToPx()
+            val verticalPaddingPx: Float
+            val horizontalPaddingPx: Float
+            if (cos) {
+                verticalPaddingPx = CosBarsVerticalPaddingSp.toPx()
+                horizontalPaddingPx = dimensions.barsHorizontalPadding.toPx()
+            } else {
+                verticalPaddingPx = BarsVerticalPaddingSp.roundToPx().toFloat()
+                horizontalPaddingPx = dimensions.barsHorizontalPadding.roundToPx().toFloat()
+            }
             val totalPaddingWidthPx = horizontalPaddingPx * (numberOfBars - 1)
 
             val barWidthPx = (size.width - totalPaddingWidthPx) / numberOfBars
-            val dotHeightPx = SecondaryBarHeightSp.toPx()
-            val baseBarHeightPx = dimensions.barBaseHeight.toPx()
+            val dotHeightPx: Float
+            val baseBarHeightPx: Float
+            val barStepPx: Float
+            if (cos) {
+                // ColorOS: square dots, and bars that step up from a square to the full height.
+                dotHeightPx = barWidthPx
+                baseBarHeightPx = barWidthPx
+                val tallestBarHeightPx = size.height - dotHeightPx - verticalPaddingPx
+                barStepPx =
+                    if (numberOfBars > 1) {
+                        (tallestBarHeightPx - baseBarHeightPx) / (numberOfBars - 1)
+                    } else {
+                        0f
+                    }
+            } else {
+                dotHeightPx = SecondaryBarHeightSp.toPx()
+                baseBarHeightPx = dimensions.barBaseHeight.toPx()
+                barStepPx = BarsLevelIncrementSp.toPx()
+            }
+            // Rounded squares on ColorOS rather than full pills, so the dots read as dots.
+            val cornerRadius = CornerRadius(barWidthPx * if (cos) 0.42f else 0.5f)
 
             var xOffsetPx = 0f
             for (bar in 1..numberOfBars) {
@@ -253,12 +362,13 @@ private fun StackedMobileIconCanvas(
                         topLeft = Offset(xOffsetPx, dotYOffsetPx),
                         size = Size(barWidthPx, dotHeightPx),
                         activeColor = color,
+                        cornerRadius = cornerRadius,
                     )
                 }
 
                 // Top bars representing primary sim
                 if (bar <= viewModel.primary.numberOfLevels) {
-                    val barHeightPx = baseBarHeightPx + (BarsLevelIncrementSp.toPx() * (bar - 1))
+                    val barHeightPx = baseBarHeightPx + barStepPx * (bar - 1)
                     val barYOffsetPx = dotYOffsetPx - verticalPaddingPx - barHeightPx
                     drawMobileIconBar(
                         level = viewModel.primary.level,
@@ -266,6 +376,7 @@ private fun StackedMobileIconCanvas(
                         topLeft = Offset(xOffsetPx, barYOffsetPx),
                         size = Size(barWidthPx, barHeightPx),
                         activeColor = color,
+                        cornerRadius = cornerRadius,
                     )
                 }
 
@@ -349,17 +460,38 @@ private object FiveBarsDimensions :
         BarBaseHeightFiveBarsSp,
     )
 
+// The ColorOS bars take their heights from their width, see StackedMobileIconCanvas.
+private object CosFourBarsDimensions :
+    BarsDependentDimensions(
+        CosIconWidthFourBarsSp,
+        CosHorizontalPaddingFourBarsSp,
+        BarBaseHeightFourBarsSp,
+    )
+
+private object CosFiveBarsDimensions :
+    BarsDependentDimensions(
+        CosIconWidthFiveBarsSp,
+        CosHorizontalPaddingFiveBarsSp,
+        BarBaseHeightFiveBarsSp,
+    )
+
 private object StackedMobileIconDimensions {
     // Common dimensions
     val IconHeightSp = 12.sp
     val IconPaddingSp = 4.sp
     val IconSpacingSp = 2.sp
     val BarsVerticalPaddingSp = 1.5.sp
+    val CosBarsVerticalPaddingSp = 1.2.sp
     val BarsLevelIncrementSp = 1.sp
     val SecondaryBarHeightSp = 3.sp
     val RatIndicatorPaddingSp = 4.sp // 6.sp total between RAT and bars
     val RoamingIconHeightSp = 10.sp
     val RoamingIconPaddingTopSp = 1.sp
+
+    // HD calling badge, as the single SIM icon has it (mobile_hd), and the number of its SIM
+    val HdBadgeHeightSp = 8.sp
+    val HdBadgePaddingTopSp = 1.sp
+    val HdSlotFontSp = 5.5.sp
 
     // Exclamation cutout dimensions
     val ExclamationCutoutRadiusSp = 5.sp
@@ -373,6 +505,150 @@ private object StackedMobileIconDimensions {
     val IconWidthFourBarsSp = 16.sp
     val HorizontalPaddingFiveBarsSp = 1.5.sp
     val HorizontalPaddingFourBarsSp = 2.sp
+    val CosIconWidthFiveBarsSp = 15.5.sp
+    val CosIconWidthFourBarsSp = 13.8.sp
+    val CosHorizontalPaddingFiveBarsSp = 1.25.sp
+    val CosHorizontalPaddingFourBarsSp = 1.5.sp
+
+    // ColorOS-style network type label
+    val RatLabelFontSp = 6.5.sp
+    val RatLabelHeightSp = 6.sp
+    val ActivityChevronWidthSp = 4.sp
+    val ActivityChevronHeightSp = 2.2.sp
+    val ActivityChevronGapSp = 0.6.sp
+    val ActivityChevronStrokeSp = 1.sp
+    val RatLabelEndPaddingSp = 1.5.sp
     val BarBaseHeightFiveBarsSp = 3.5.sp
     val BarBaseHeightFourBarsSp = 4.5.sp
+}
+
+/**
+ * ColorOS 17 network type: a small bold label ("4G", "5G++") at the top with the up and down
+ * activity chevrons under it, together as tall as the bars.
+ */
+@Composable
+internal fun CosNetworkTypeLabel(
+    networkTypeIcon: com.android.systemui.common.shared.model.Icon.Resource?,
+    ratContext: android.content.Context,
+    activityVisible: Boolean,
+    activityIn: Boolean,
+    activityOut: Boolean,
+    color: Color,
+) {
+    if (networkTypeIcon == null && !activityVisible) return
+    val density = LocalDensity.current
+    val label =
+        remember(networkTypeIcon?.resId, ratContext) {
+            networkTypeIcon?.let { cosNetworkTypeText(ratContext, it.resId) }
+        }
+    val description = networkTypeIcon?.contentDescription?.load()
+    androidx.compose.foundation.layout.Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+        modifier =
+            Modifier.height(with(density) { IconHeightSp.toDp() })
+                .padding(end = with(density) { RatLabelEndPaddingSp.toDp() })
+                .semantics { description?.let { contentDescription = it } },
+    ) {
+        if (label != null) {
+            androidx.compose.material3.Text(
+                text = label,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                style =
+                    androidx.compose.ui.text.TextStyle(
+                        fontSize = RatLabelFontSp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        letterSpacing = (-0.02).sp,
+                        lineHeight = RatLabelHeightSp,
+                        platformStyle =
+                            androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle =
+                            androidx.compose.ui.text.style.LineHeightStyle(
+                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Top,
+                                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                            ),
+                    ),
+            )
+        } else if (networkTypeIcon != null) {
+            // Unknown network type: keep the stock drawable, at label height.
+            CompositionLocalProvider(LocalContext provides ratContext) {
+                Image(
+                    painter = painterResource(networkTypeIcon.resId),
+                    contentDescription = null,
+                    modifier = Modifier.height(with(density) { RatLabelHeightSp.toDp() }),
+                    colorFilter = ColorFilter.tint(color, BlendMode.SrcIn),
+                    contentScale = ContentScale.FillHeight,
+                )
+            }
+        }
+        if (activityVisible) {
+            ActivityChevrons(activityIn = activityIn, activityOut = activityOut, color = color)
+        }
+    }
+}
+
+@Composable
+private fun ActivityChevrons(activityIn: Boolean, activityOut: Boolean, color: Color) {
+    val density = LocalDensity.current
+    val width = with(density) { ActivityChevronWidthSp.toDp() }
+    val height =
+        with(density) {
+            (ActivityChevronHeightSp.toPx() * 2 + ActivityChevronGapSp.toPx()).toDp()
+        }
+    Canvas(Modifier.width(width).height(height)) {
+        val stroke = ActivityChevronStrokeSp.toPx()
+        val chevron = ActivityChevronHeightSp.toPx()
+        val inset = stroke / 2
+        val off = color.copy(alpha = ACTIVITY_CHEVRON_OFF_ALPHA)
+        val style =
+            androidx.compose.ui.graphics.drawscope.Stroke(
+                width = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+            )
+        // Up chevron: data going out.
+        val up =
+            androidx.compose.ui.graphics.Path().apply {
+                moveTo(inset, chevron - inset)
+                lineTo(size.width / 2, inset)
+                lineTo(size.width - inset, chevron - inset)
+            }
+        drawPath(up, if (activityOut) color else off, style = style)
+        // Down chevron: data coming in.
+        val top = size.height - chevron
+        val down =
+            androidx.compose.ui.graphics.Path().apply {
+                moveTo(inset, top + inset)
+                lineTo(size.width / 2, size.height - inset)
+                lineTo(size.width - inset, top + inset)
+            }
+        drawPath(down, if (activityIn) color else off, style = style)
+    }
+}
+
+private const val ACTIVITY_CHEVRON_OFF_ALPHA = 0.35f
+
+/** The ColorOS label for a RAT drawable, or null when it has no text form. */
+private fun cosNetworkTypeText(
+    context: android.content.Context,
+    resId: Int,
+): androidx.compose.ui.text.AnnotatedString? {
+    val (base, sup) =
+        com.android.systemui.statusbar.pipeline.shared.ui.cosNetworkTypeParts(context, resId)
+            ?: return null
+    return androidx.compose.ui.text.buildAnnotatedString {
+        append(base)
+        if (sup.isNotEmpty()) {
+            pushStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    fontSize = 0.8f.em,
+                    baselineShift = androidx.compose.ui.text.style.BaselineShift(0.06f),
+                )
+            )
+            append(sup)
+            pop()
+        }
+    }
 }

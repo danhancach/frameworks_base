@@ -16,10 +16,11 @@
 package com.android.systemui.globalactions;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.res.Resources;
-import android.provider.Settings;
+import android.graphics.drawable.Drawable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,20 +29,30 @@ import android.view.WindowManager;
 import android.widget.ListAdapter;
 
 import androidx.constraintlayout.helper.widget.Flow;
-
-import com.android.systemui.blur.AxSystemFrost;
-import com.android.systemui.statusbar.BlurUtils;
+import androidx.constraintlayout.widget.ConstraintLayout;
 
 /**
  * Creates a customized Dialog for displaying the Shut Down and Restart actions.
  */
 public class GlobalActionsPowerDialog {
 
+    private static final int PARENT_FLAGS = WindowManager.LayoutParams.FLAG_DIM_BEHIND
+            | WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            | WindowManager.LayoutParams.FLAG_FULLSCREEN;
+
     /**
      * Create a dialog for displaying Shut Down and Restart actions.
      */
+    public static Dialog create(@NonNull Context context, ListAdapter adapter) {
+        return create(context, adapter, null, null);
+    }
+
+    /**
+     * Same as {@link #create(Context, ListAdapter)}, but matches the window and background
+     * of the parent power menu so the dialogs line up and the blur behind is kept.
+     */
     public static Dialog create(@NonNull Context context, ListAdapter adapter,
-            BlurUtils blurUtils) {
+            @Nullable Window parentWindow, @Nullable Drawable parentBackground) {
         ViewGroup listView = (ViewGroup) LayoutInflater.from(context).inflate(
                 com.android.systemui.res.R.layout.global_actions_power_dialog_flow, null);
 
@@ -67,6 +78,25 @@ public class GlobalActionsPowerDialog {
         }
         flow.setMaxElementsWrap(nElementsWrap);
 
+        // Make the dialog wide enough to fit a full row, as the dialog theme only gives it a
+        // fraction of the screen width
+        int columns = Math.min(nElementsWrap, nChildren);
+        if (columns > 0) {
+            int itemWidth = 0;
+            for (int i = 0; i < listView.getChildCount(); i++) {
+                View child = listView.getChildAt(i);
+                if (child == flow) {
+                    continue;
+                }
+                child.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+                itemWidth = Math.max(itemWidth, child.getMeasuredWidth());
+            }
+            int gap = res.getDimensionPixelSize(
+                    com.android.systemui.res.R.dimen.global_actions_lite_padding);
+            ((ConstraintLayout) listView).setMinWidth(columns * itemWidth + (columns - 1) * gap
+                    + listView.getPaddingLeft() + listView.getPaddingRight());
+        }
+
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(listView);
@@ -74,16 +104,32 @@ public class GlobalActionsPowerDialog {
         Window window = dialog.getWindow();
         window.setType(WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY);
         window.setTitle(""); // prevent Talkback from speaking first item name twice
-        window.setBackgroundDrawable(res.getDrawable(
-                com.android.systemui.res.R.drawable.global_actions_lite_background,
-                context.getTheme()));
+        Drawable.ConstantState bgState =
+                parentBackground != null ? parentBackground.getConstantState() : null;
+        if (bgState != null) {
+            window.setBackgroundDrawable(bgState.newDrawable(res).mutate());
+            listView.setBackground(null);
+        } else {
+            window.setBackgroundDrawable(res.getDrawable(
+                    com.android.systemui.res.R.drawable.global_actions_lite_background,
+                    context.getTheme()));
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
-        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        // Radius/mau theo PrimaryCard (system_blur_radius_pct) va toggle DIALOG_BLUR_ENABLED.
-        final boolean blurEnabled = blurUtils.supportsBlursOnWindows()
-                && Settings.System.getInt(context.getContentResolver(),
-                        Settings.System.DIALOG_BLUR_ENABLED, 1) != 0;
-        AxSystemFrost.applyWindowBlurBehind(window, blurEnabled);
+
+        if (parentWindow != null) {
+            // Only the top dimming window drives the dim layer, so mirror the parent's dim and
+            // blur, and its fullscreen/insets setup so both are centered in the same area.
+            WindowManager.LayoutParams src = parentWindow.getAttributes();
+            window.setFlags(src.flags & PARENT_FLAGS, PARENT_FLAGS);
+            window.setDimAmount(src.dimAmount);
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.setBlurBehindRadius(src.getBlurBehindRadius());
+            lp.layoutInDisplayCutoutMode = src.layoutInDisplayCutoutMode;
+            lp.setFitInsetsTypes(src.getFitInsetsTypes());
+            lp.setFitInsetsSides(src.getFitInsetsSides());
+            lp.setFitInsetsIgnoringVisibility(src.isFitInsetsIgnoringVisibility());
+            window.setAttributes(lp);
+        }
 
         return dialog;
     }

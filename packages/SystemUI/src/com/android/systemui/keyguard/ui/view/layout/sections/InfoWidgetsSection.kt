@@ -37,15 +37,15 @@ constructor(
     private val context: Context,
     private val keyguardClockViewModel: KeyguardClockViewModel,
 ) : KeyguardSection() {
-    
+
     private var infoWidgetsView: View? = null
-    
+
     override fun addViews(constraintLayout: ConstraintLayout) {
-        
+
         constraintLayout.findViewById<View?>(R.id.keyguard_info_widgets)?.let { existingView ->
             (existingView.parent as? ViewGroup)?.removeView(existingView)
         }
-        
+
         infoWidgetsView = LayoutInflater.from(context).inflate(
             R.layout.keyguard_info_widgets,
             constraintLayout,
@@ -57,10 +57,10 @@ constructor(
                 ConstraintLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        
+
         constraintLayout.addView(infoWidgetsView)
     }
-    
+
     override fun bindData(constraintLayout: ConstraintLayout) {
         // ProgressImageView components handle their own data binding
         infoWidgetsView?.let { view ->
@@ -70,7 +70,7 @@ constructor(
             }
         }
     }
-    
+
     override fun applyConstraints(constraintSet: ConstraintSet) {
 
         constraintSet.apply {
@@ -86,10 +86,8 @@ constructor(
             ) != 0
 
             val topAnchor = when {
-                constraintSet.getConstraint(R.id.keyguard_weather) != null &&
-                    constraintSet.getVisibility(R.id.keyguard_weather) != ConstraintSet.GONE -> R.id.keyguard_weather
-                constraintSet.getConstraint(R.id.default_weather_image) != null &&
-                    constraintSet.getVisibility(R.id.default_weather_image) != ConstraintSet.GONE -> R.id.default_weather_image
+                constraintSet.getConstraint(R.id.keyguard_weather_area) != null &&
+                    constraintSet.getVisibility(R.id.keyguard_weather_area) != ConstraintSet.GONE -> R.id.keyguard_weather_area
                 constraintSet.getConstraint(sharedR.id.bc_smartspace_view) != null -> sharedR.id.bc_smartspace_view
                 isCustomClockEnabled && constraintSet.getConstraint(R.id.clock_ls) != null -> R.id.clock_ls
                 else -> ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL
@@ -105,7 +103,7 @@ constructor(
             setElevation(R.id.keyguard_info_widgets, 1f)
         }
     }
-    
+
     override fun removeViews(constraintLayout: ConstraintLayout) {
         infoWidgetsView?.let { view ->
             keyguardClockViewModel.burnInLayer?.apply {

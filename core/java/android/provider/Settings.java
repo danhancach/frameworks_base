@@ -6958,6 +6958,7 @@ public final class Settings {
          * 3 = Iris (ElectronBeam)
          * 4 = Desaturate (ElectronBeam)
          * 5 = Shutter (ElectronBeam)
+         * 6 = Blackhole (ElectronBeam)
          * @hide
          */
         public static final String SCREEN_OFF_ANIMATION = "screen_off_animation";
@@ -7198,6 +7199,39 @@ public final class Settings {
         public static final String DEFAULT_MAX_ALARM_VOLUME = "default_max_alarm_volume";
 
         /**
+         * Override max volume for {@link android.media.AudioSystem.STREAM_RING}
+         * see {@link com.android.server.audio.AudioService} for defaults in priority
+         * -1 = disabled
+         * @hide
+         */
+        public static final String MAX_RING_VOLUME = "max_ring_volume";
+
+        /**
+         * Stores the default max volume for {@link android.media.AudioSystem.STREAM_RING}
+         * see {@link com.android.server.audio.AudioService} for defaults in priority
+         * Used as a fallback for the user settings
+         * @hide
+         */
+        public static final String DEFAULT_MAX_RING_VOLUME = "default_max_ring_volume";
+
+        /**
+         * Override max volume for {@link android.media.AudioSystem.STREAM_NOTIFICATION}
+         * see {@link com.android.server.audio.AudioService} for defaults in priority
+         * -1 = disabled
+         * @hide
+         */
+        public static final String MAX_NOTIFICATION_VOLUME = "max_notification_volume";
+
+        /**
+         * Stores the default max volume for {@link android.media.AudioSystem.STREAM_NOTIFICATION}
+         * see {@link com.android.server.audio.AudioService} for defaults in priority
+         * Used as a fallback for the user settings
+         * @hide
+         */
+        public static final String DEFAULT_MAX_NOTIFICATION_VOLUME =
+                "default_max_notification_volume";
+
+        /**
          * Whether the phone vibrates on call connect
          * @hide
          */
@@ -7352,12 +7386,6 @@ public final class Settings {
          * @hide
          */
         public static final String STATUS_BAR_TRIPLE_TAP_FREEFORM = "status_bar_triple_tap_freeform";
-
-        /**
-         * Whether to enable the ripple animation on fingerprint unlock
-         * @hide
-         */
-        public static final String ENABLE_RIPPLE_EFFECT = "enable_ripple_effect";
 
         /**
          * Whether to vibrate on succesful fingerprint authentication
@@ -7994,6 +8022,18 @@ public final class Settings {
          * @hide
          */
         public static final String QS_TILE_ANIMATION_STYLE = "qs_tile_animation_style";
+
+        /**
+         * Whether to split the shade into separate notifications and quick settings panels
+         * @hide
+         */
+        public static final String QS_DUAL_SHADE = "qs_dual_shade";
+
+        /**
+         * Width of the quick settings swipe area for dual shade, in percent of the screen width
+         * @hide
+         */
+        public static final String QS_DUAL_SHADE_SWIPE_AREA = "qs_dual_shade_swipe_area";
 
         /**
          * Gradient on QS tiles
@@ -15328,6 +15368,57 @@ public final class Settings {
         public static final String AX_DYNAMIC_BAR_CHIP_MORPH = "ax_dynamic_bar_chip_morph";
 
         /**
+         * Surface of the Dynamic Bar expanded cards: 0 frosted, 1 shade colors, 2 solid black
+         * @hide
+         */
+        public static final String AX_DYNAMIC_BAR_CARD_STYLE = "ax_dynamic_bar_card_style";
+
+        /**
+         * Whether the Dynamic Bar expanded media card shows synced lyrics
+         * @hide
+         */
+        public static final String AX_DYNAMIC_BAR_LYRICS = "ax_dynamic_bar_lyrics";
+
+        /**
+         * Lyric servers the Dynamic Bar asks before LRCLIB, as semicolon separated https URLs
+         * @hide
+         */
+        public static final String AX_DYNAMIC_BAR_LYRICS_SOURCES = "ax_dynamic_bar_lyrics_sources";
+
+        /**
+         * Language of Dynamic Bar lyrics: 0 original, 1 romanized, 2 translated
+         * @hide
+         */
+        public static final String AX_DYNAMIC_BAR_LYRICS_LANGUAGE = "ax_dynamic_bar_lyrics_language";
+
+        /**
+         * Whether Dynamic Bar lyrics may be translated online when no on-device translator exists
+         * @hide
+         */
+        public static final String AX_DYNAMIC_BAR_LYRICS_ONLINE_TRANSLATION =
+                "ax_dynamic_bar_lyrics_online_translation";
+
+        /**
+         * Language tag Dynamic Bar lyrics are translated into; empty for the system language
+         * @hide
+         */
+        public static final String AX_DYNAMIC_BAR_LYRICS_TRANSLATE_TO =
+                "ax_dynamic_bar_lyrics_translate_to";
+
+        /**
+         * Whether the screen stays on while the Dynamic Bar expanded card shows lyrics
+         * @hide
+         */
+        public static final String AX_DYNAMIC_BAR_LYRICS_KEEP_SCREEN_ON =
+                "ax_dynamic_bar_lyrics_keep_screen_on";
+
+        /**
+         * Whether the Dynamic Bar sits over a centred top camera cutout as an island
+         * @hide
+         */
+        public static final String AX_DYNAMIC_BAR_CENTER_ISLAND = "ax_dynamic_bar_center_island";
+
+        /**
          * Keys we no longer back up under the current schema, but want to continue to
          * process when restoring historical backup datasets.
          *
@@ -15628,6 +15719,13 @@ public final class Settings {
          * @hide
          */
         public static final String LOCK_SCREEN_WEATHER_ENABLED = "lockscreen_weather_enabled";
+
+        /**
+         * Whether lockscreen smartspace is enabled.
+         *
+         * @hide
+         */
+        public static final String LOCKSCREEN_SMARTSPACE_ENABLED = "lockscreen_smartspace_enabled";
 
         /**
          * Whether the feature that the device will fire a haptic when users scroll and hit

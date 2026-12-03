@@ -98,7 +98,9 @@ import com.android.systemui.Dependency;
 import com.android.systemui.Dumpable;
 import com.android.systemui.ExpandHelper;
 import com.android.systemui.notifications.ui.YSpace;
+import com.android.systemui.qs.LunarisQsMotion;
 import com.android.systemui.qs.shared.style.LiquidGlass;
+import com.android.systemui.qs.shared.style.LiquidGlassShade;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.QSHeaderBoundsProvider;
@@ -558,6 +560,16 @@ public class NotificationStackScrollLayout
     private float mBlurRadius = 0f;
     private NotificationGlassPress mGlassPress;
     private float mBlurFade = 1f;
+    /** How far the ColorOS card cascade has unfolded, 1 when it is done or off. */
+    private float mShadeReveal = 1f;
+    /** Whether this pull of the shade runs the ColorOS card cascade, set when it opens. */
+    private boolean mColorOsReveal;
+    private final HashMap<View, Integer> mRevealOrder = new HashMap<>();
+    private final ArrayList<View> mRevealRows = new ArrayList<>();
+    private static final float REVEAL_STEP = 0.07f;
+    private static final int REVEAL_ROWS = 8;
+    private static final float REVEAL_DROP_DP = 28f;
+    private static final float REVEAL_DROP_STEP_DP = 10f;
     @Nullable private RenderEffect mBlurEffect = null;
 
     /**
@@ -997,7 +1009,7 @@ public class NotificationStackScrollLayout
         mStateAnimator.initView(context);
         mAmbientState.reload(context);
         // isOnShade starts the observers notificationGap reads.
-        LiquidGlass.isOnShade(context);
+        LiquidGlass.isEnabled(context);
         mPaddingBetweenElements = Math.max(1, LiquidGlass.notificationGap(res,
                 res.getDimensionPixelSize(R.dimen.notification_divider_height)));
         mMinimumSpacingBetweenChildren = Math.max(1,
@@ -2095,6 +2107,64 @@ public class NotificationStackScrollLayout
         }
         setStackTranslation(translationY);
         notifyAppearChangedListeners();
+        setShadeReveal(mColorOsReveal && mIsExpanded && !onKeyguard()
+                ? mAmbientState.getExpansionFraction() : 1f);
+    }
+
+    /**
+     * Like the ColorOS shade, the cards unfold with the pull as a cascade: each drops in from a
+     * little above, growing and fading in, a beat after the one above it, and closing lifts the
+     * bottom ones away first. Driven by the shade's own progress, so it follows the finger.
+     */
+    public void setShadeReveal(float reveal) {
+        final float clamped = Math.max(0f, Math.min(1f, reveal));
+        if (clamped == mShadeReveal) return;
+        mShadeReveal = clamped;
+        invalidate();
+    }
+
+    private void computeRevealOrder() {
+        mRevealOrder.clear();
+        if (mShadeReveal >= 1f || mAmbientState.isOnKeyguard()) return;
+        mRevealRows.clear();
+        for (int i = 0; i < getChildCount(); i++) {
+            final View child = getChildAt(i);
+            if (child instanceof ExpandableView && child != mShelf
+                    && child.getVisibility() == VISIBLE
+                    && !(child instanceof ExpandableNotificationRow row && row.isPinned())) {
+                mRevealRows.add(child);
+            }
+        }
+        mRevealRows.sort(Comparator.comparingDouble(View::getTranslationY));
+        for (int k = 0; k < mRevealRows.size(); k++) {
+            mRevealOrder.put(mRevealRows.get(k), k);
+        }
+    }
+
+    private boolean drawRevealChild(Canvas canvas, View child, long drawingTime) {
+        final int k = Math.min(mRevealOrder.get(child), REVEAL_ROWS - 1);
+        final float start = REVEAL_STEP * k;
+        final float span = 1f - REVEAL_STEP * (REVEAL_ROWS - 1);
+        final float p = Math.max(0f, Math.min(1f, (mShadeReveal - start) / span));
+        if (p <= 0f) return false;
+        final float eased = Interpolators.LINEAR_OUT_SLOW_IN.getInterpolation(p);
+        final float density = getResources().getDisplayMetrics().density;
+        final float drop = (REVEAL_DROP_DP + REVEAL_DROP_STEP_DP * k) * density;
+        final float top = child.getTop() + child.getTranslationY();
+        final float height = child instanceof ExpandableView row
+                ? row.getActualHeight() : child.getHeight();
+        final float scale = 0.95f + 0.05f * eased;
+        final int save = canvas.save();
+        canvas.translate(0f, -drop * (1f - eased));
+        canvas.scale(scale, scale, child.getLeft() + child.getWidth() / 2f, top);
+        final float alpha = Math.min(1f, p * 1.6f);
+        if (alpha < 1f) {
+            canvas.saveLayerAlpha(child.getLeft(), top, child.getRight(), top + height,
+                    Math.round(255 * alpha));
+        }
+        final boolean result = super.drawChild(canvas, child, drawingTime);
+        canvas.restoreToCount(save);
+        return result;
     }
 
     private void notifyAppearChangedListeners() {
@@ -4123,7 +4193,7 @@ public class NotificationStackScrollLayout
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (LiquidGlass.isOnShade(mContext)) {
+        if (LiquidGlass.isEnabled(mContext)) {
             if (mGlassPress == null) mGlassPress = new NotificationGlassPress(this);
             mGlassPress.onTouch(this, ev);
         }
@@ -5098,6 +5168,7 @@ public class NotificationStackScrollLayout
         if (changed) {
             mWillExpand = false;
             if (mIsExpanded) {
+                mColorOsReveal = LiquidGlassShade.isColorOsShade(mContext);
                 // Resetting headsUpAnimatingAway on Shade expansion avoids delays caused by
                 // waiting for all child animations to finish.
                 // TODO(b/328390331) Do we need to reset this on QS expanded as well?
@@ -5374,9 +5445,12 @@ public class NotificationStackScrollLayout
      * Update colors of section headers, shade footer, and empty shade views.
      */
     void updateDecorViews() {
-        final @ColorInt int onSurface = mContext.getColor(
+        // Over Liquid Glass the shade is dark smoke in both themes, so the section headers and
+        // the empty shade read white, as in the dark theme.
+        final Context colors = LiquidGlass.whiteShadeContext(mContext);
+        final @ColorInt int onSurface = colors.getColor(
                 com.android.internal.R.color.materialColorOnSurface);
-        final @ColorInt int onSurfaceVariant = mContext.getColor(
+        final @ColorInt int onSurfaceVariant = colors.getColor(
                 com.android.internal.R.color.materialColorOnSurfaceVariant);
 
         ColorUpdateLogger colorUpdateLogger = ColorUpdateLogger.getInstance();
@@ -6357,7 +6431,7 @@ public class NotificationStackScrollLayout
             List<ExpandableNotificationRow> children = parent.getAttachedChildren();
             if (isVisibleOrIsVisibleInShelf(parent) && children != null) {
                 for (ExpandableNotificationRow child : children) {
-                    if (includeChildInClearAll(parent, selection)) {
+                    if (includeChildInClearAll(child, selection)) {
                         viewsToRemove.add(child);
                     }
                 }
@@ -6400,6 +6474,13 @@ public class NotificationStackScrollLayout
         };
         if (viewsToAnimateAway.isEmpty()) {
             dismissInBackend.accept(true);
+            if (closeShade && !rowsToDismissInBackend.isEmpty()) {
+                post(() -> {
+                    if (mIsExpanded) {
+                        mClearAllFinishedWhilePanelExpandedRunnable.run();
+                    }
+                });
+            }
             return;
         }
         // Disable normal animations
@@ -6754,7 +6835,7 @@ public class NotificationStackScrollLayout
     }
 
     private void updateBlurEffect() {
-        if (mBlurRadius > 0 && LiquidGlass.isOnShade(mContext)) {
+        if (mBlurRadius > 0 && LiquidGlass.isEnabled(mContext)) {
             // The cards' window blur is not part of this view's content, so a RenderEffect blur
             // would leave it sharp under the bouncer. Fade the stack with the blur instead.
             final float max = getResources().getDimensionPixelSize(
@@ -6954,6 +7035,7 @@ public class NotificationStackScrollLayout
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        computeRevealOrder();
         if (mBlurEffect != null || mBlurFade < 1f) {
             spewLog("Applying blur RenderEffect to NotificationStackScrollLayout");
             if (mBlurFade > 0f) {
@@ -6978,7 +7060,9 @@ public class NotificationStackScrollLayout
                 // TODO(b/388469101) draw these children in z-order
                 ExpandableView child = getChildAtIndex(i);
                 if (shouldSkipBlurForChild(child)) {
+                    int arcSave = prepareSwitchArcCanvas(canvas, child);
                     super.drawChild(canvas, child, getDrawingTime());
+                    if (arcSave >= 0) canvas.restoreToCount(arcSave);
                 }
             }
         } else {
@@ -6991,7 +7075,45 @@ public class NotificationStackScrollLayout
         }
     }
 
+    private float mSwitchArcProgress = -1f;
+    private boolean mSwitchArcFromQs;
+    private int mSwitchArcWidth;
+
+    /**
+     * Bows the rows with a running panel switch, as Lunaris does
+     * (LunarisQsPanelSwipeController): [progress] runs from the notifications (0) to Quick
+     * Settings (1), or is negative when no switch runs.
+     */
+    public void setSwitchArc(float progress, boolean fromQs, int width) {
+        if (progress == mSwitchArcProgress && fromQs == mSwitchArcFromQs
+                && width == mSwitchArcWidth) {
+            return;
+        }
+        mSwitchArcProgress = progress;
+        mSwitchArcFromQs = fromQs;
+        mSwitchArcWidth = width;
+        invalidate();
+    }
+
+    /** Lunaris' preparePanelSwipeCanvas: shifts [child] by its depth on screen. */
+    private int prepareSwitchArcCanvas(Canvas canvas, View child) {
+        if (mSwitchArcProgress < 0f) return -1;
+        float depth = (getTop() + child.getY()) / Math.max(1f, getRootView().getHeight());
+        float translation = LunarisQsMotion.panelRowOffset(
+                mSwitchArcProgress, mSwitchArcFromQs, depth, mSwitchArcWidth);
+        int saveCount = canvas.save();
+        canvas.translate(translation, 0f);
+        return saveCount;
+    }
+
     private void applyClipToCanvas(Canvas canvas) {
+        if (mSwitchArcProgress >= 0f && mShouldUseRoundedRectClipping) {
+            android.graphics.RectF bounds = new android.graphics.RectF();
+            mRoundedClipPath.computeBounds(bounds, true);
+            canvas.clipRect(bounds.left - mSwitchArcWidth, bounds.top,
+                    bounds.right + mSwitchArcWidth, bounds.bottom);
+            return;
+        }
         if (mShouldUseRoundedRectClipping) {
             // clip by the positive path if it is defined
             canvas.clipPath(mRoundedClipPath);
@@ -7004,6 +7126,19 @@ public class NotificationStackScrollLayout
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        int arcSave = prepareSwitchArcCanvas(canvas, child);
+        try {
+            return drawChildUnbowed(canvas, child, drawingTime);
+        } finally {
+            if (arcSave >= 0) canvas.restoreToCount(arcSave);
+        }
+    }
+
+    private boolean drawChildUnbowed(Canvas canvas, View child, long drawingTime) {
+        if (mShadeReveal < 1f && mRevealOrder.containsKey(child) && !mLaunchingNotification
+                && mBlurEffect == null && mBlurFade >= 1f) {
+            return drawRevealChild(canvas, child, drawingTime);
+        }
         boolean shouldUseClipping =
                 mShouldUseRoundedRectClipping || mShouldUseNegativeRoundedRectClipping;
         if (mBlurEffect != null || mBlurFade < 1f) {

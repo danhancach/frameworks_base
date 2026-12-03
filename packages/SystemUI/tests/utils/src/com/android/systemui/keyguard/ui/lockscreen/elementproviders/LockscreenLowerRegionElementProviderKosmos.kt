@@ -16,6 +16,7 @@
 
 package com.android.systemui.keyguard.ui.lockscreen.elementproviders
 
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import android.content.testableContext
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
@@ -103,7 +104,6 @@ private fun hiddenAxDynamicBarChipViewModel(): AxDynamicBarChipViewModel {
     val interactor =
         mock<AxDynamicBarInteractor>().apply {
             whenever(this.settings).thenReturn(settings)
-            whenever(this.mediaControlChipModel).thenReturn(MutableStateFlow(null))
         }
     val expansion = mock<AxDynamicBarKeyguardExpansion>()
     return mock<AxDynamicBarChipViewModel>().apply {
@@ -114,7 +114,8 @@ private fun hiddenAxDynamicBarChipViewModel(): AxDynamicBarChipViewModel {
         whenever(this.isEnabled).thenReturn(MutableStateFlow(false))
         whenever(this.isKeyguardEnabled).thenReturn(MutableStateFlow(false))
         whenever(this.isKeyguardMusicPillEnabled).thenReturn(MutableStateFlow(false))
-        whenever(this.mediaUseWaveform).thenReturn(MutableStateFlow(false))
+        whenever(this.mediaSeekBarStyle).thenReturn(MutableStateFlow(MediaSeekBarStyle.DEFAULT))
+        whenever(this.useRedesignedMedia).thenReturn(MutableStateFlow(false))
         whenever(this.isLowUdfps).thenReturn(MutableStateFlow(false))
         whenever(this.isKeyguardExpanded).thenReturn(MutableStateFlow(false))
         whenever(this.keyguardBatteryChipMode).thenReturn(MutableStateFlow(0))

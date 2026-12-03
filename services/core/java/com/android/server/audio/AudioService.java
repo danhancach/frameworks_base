@@ -431,6 +431,8 @@ public class AudioService extends IAudioService.Stub
     private final int mDefaultMaxCallVolume;
     private final int mDefaultMaxMusicVolume;
     private final int mDefaultMaxAlarmVolume;
+    private final int mDefaultMaxRingVolume;
+    private final int mDefaultMaxNotificationVolume;
     private final AppOpsManager mAppOps;
 
     /** do not use directly, use getMediaSessionManager() which handles lazy initialization */
@@ -568,6 +570,8 @@ public class AudioService extends IAudioService.Stub
     private static final int MSG_APPLY_INPUT_GAIN_INDEX = 105;
     private static final int MSG_PERSIST_INPUT_GAIN_INDEX = 106;
     private static final int MSG_SPEAKER_PORTRAIT_MONO = 107;
+
+    private static final int MSG_MAX_CHANGED = 107;
 
     // end of messages handled under wakelock
 
@@ -1713,6 +1717,24 @@ public class AudioService extends IAudioService.Stub
                 mSettings.getSystemIntForUser(mContentResolver,
                 Settings.System.MAX_ALARM_VOLUME,
                 mDefaultMaxAlarmVolume, UserHandle.USER_CURRENT);
+
+        mDefaultMaxRingVolume = MAX_STREAM_VOLUME[AudioSystem.STREAM_RING];
+        mSettings.putSystemIntForUser(mContentResolver,
+                Settings.System.DEFAULT_MAX_RING_VOLUME,
+                mDefaultMaxRingVolume, UserHandle.USER_CURRENT);
+        MAX_STREAM_VOLUME[AudioSystem.STREAM_RING] =
+                mSettings.getSystemIntForUser(mContentResolver,
+                Settings.System.MAX_RING_VOLUME,
+                mDefaultMaxRingVolume, UserHandle.USER_CURRENT);
+
+        mDefaultMaxNotificationVolume = MAX_STREAM_VOLUME[AudioSystem.STREAM_NOTIFICATION];
+        mSettings.putSystemIntForUser(mContentResolver,
+                Settings.System.DEFAULT_MAX_NOTIFICATION_VOLUME,
+                mDefaultMaxNotificationVolume, UserHandle.USER_CURRENT);
+        MAX_STREAM_VOLUME[AudioSystem.STREAM_NOTIFICATION] =
+                mSettings.getSystemIntForUser(mContentResolver,
+                Settings.System.MAX_NOTIFICATION_VOLUME,
+                mDefaultMaxNotificationVolume, UserHandle.USER_CURRENT);
 
         if (alarmMinVolumeZero()) {
             try {
@@ -12233,6 +12255,10 @@ public class AudioService extends IAudioService.Stub
                     onReinitVolumes((String) msg.obj);
                     break;
 
+                case MSG_MAX_CHANGED:
+                    onMaxChangedMsg();
+                    break;
+
                 case MSG_UPDATE_A11Y_SERVICE_UIDS:
                     onUpdateAccessibilityServiceUids();
                     break;
@@ -12343,6 +12369,10 @@ public class AudioService extends IAudioService.Stub
                     Settings.System.MAX_MUSIC_VOLUME), false, this);
             mContentResolver.registerContentObserver(Settings.System.getUriFor(
                     Settings.System.MAX_ALARM_VOLUME), false, this);
+            mContentResolver.registerContentObserver(Settings.System.getUriFor(
+                    Settings.System.MAX_RING_VOLUME), false, this);
+            mContentResolver.registerContentObserver(Settings.System.getUriFor(
+                    Settings.System.MAX_NOTIFICATION_VOLUME), false, this);
 
             mEncodedSurroundMode = mSettings.getGlobalInt(
                     mContentResolver, Settings.Global.ENCODED_SURROUND_OUTPUT,
@@ -12384,6 +12414,18 @@ public class AudioService extends IAudioService.Stub
                             Settings.System.MAX_ALARM_VOLUME,
                             mDefaultMaxAlarmVolume, UserHandle.USER_CURRENT);
                     updateStreamMax(AudioSystem.STREAM_ALARM, value);
+                    return;
+                } else if (Settings.System.MAX_RING_VOLUME.equals(lastPath)) {
+                    final int value = mSettings.getSystemIntForUser(mContentResolver,
+                            Settings.System.MAX_RING_VOLUME,
+                            mDefaultMaxRingVolume, UserHandle.USER_CURRENT);
+                    updateStreamMax(AudioSystem.STREAM_RING, value);
+                    return;
+                } else if (Settings.System.MAX_NOTIFICATION_VOLUME.equals(lastPath)) {
+                    final int value = mSettings.getSystemIntForUser(mContentResolver,
+                            Settings.System.MAX_NOTIFICATION_VOLUME,
+                            mDefaultMaxNotificationVolume, UserHandle.USER_CURRENT);
+                    updateStreamMax(AudioSystem.STREAM_NOTIFICATION, value);
                     return;
                 }
 
@@ -12429,17 +12471,20 @@ public class AudioService extends IAudioService.Stub
             }
             // push the new range to audio policy
             vss.updateIndexFactors();
-            // notify listeners (should be volume dialog only)
-            Intent intent = new Intent(AudioManager.ACTION_MAX_CHANGED);
-            sendBroadcastToAll(intent, null);
+            AudioManager.clearVolumeCache(AudioManager.VOLUME_MAX_CACHING_API);
+            AudioManager.clearVolumeCache(AudioManager.VOLUME_CACHING_API);
             // set the volume to the old fraction
             AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
             if (am != null) {
-                final int newVolume = Math.round(fraction * (float) getStreamMaxVolume(stream));
+                final int newVolume = Math.round(
+                        min + fraction * ((float) getStreamMaxVolume(stream) - min));
                 am.setStreamVolume(stream, newVolume, 0);
             }
             // re-init everything, everywhere.
             onAudioServerDied();
+            // notify listeners (should be volume dialog only) once everything is in place
+            sendMsg(mAudioHandler, MSG_MAX_CHANGED, SENDMSG_REPLACE, 0, 0,
+                    "onMaxChangedFromUpdateStreamMax" /*obj: caller, for dumpsys*/, /*delay*/ 0);
         }
 
         private void updateShowAppVolume(ContentResolver cr) {
@@ -12480,6 +12525,11 @@ public class AudioService extends IAudioService.Stub
                 AudioSystem.setAppMute(vol.getPackageName(), false);
             }
         }
+    }
+
+    private void onMaxChangedMsg() {
+        Intent intent = new Intent(AudioManager.ACTION_MAX_CHANGED);
+        sendBroadcastToAll(intent, null);
     }
 
     private void avrcpSupportsAbsoluteVolume(String address, boolean support) {

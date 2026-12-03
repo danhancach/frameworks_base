@@ -9,17 +9,11 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RuntimeShader
 import android.view.animation.PathInterpolator
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
+import com.android.systemui.cos.cosStatusGlow
 
 /**
  * A light that runs once around the edge of the ColorOS media card when the track changes: a soft
@@ -67,10 +61,20 @@ internal class ColorOSEdgeSweep {
         line.set(turn, LINE_INSET, lineWidth, lineLevel, lineLevel)
     }
 
-    fun draw(canvas: Canvas, width: Int, height: Int, cornerRadius: Float) {
+    /**
+     * With [capsule] the edge follows the soft ends of a capsule, as the island has, and
+     * [cornerRadius] is not used.
+     */
+    fun draw(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        cornerRadius: Float,
+        capsule: Boolean = false,
+    ) {
         if (width <= 0 || height <= 0) return
-        glow.draw(canvas, width.toFloat(), height.toFloat(), cornerRadius)
-        line.draw(canvas, width.toFloat(), height.toFloat(), cornerRadius)
+        glow.draw(canvas, width.toFloat(), height.toFloat(), cornerRadius, capsule)
+        line.draw(canvas, width.toFloat(), height.toFloat(), cornerRadius, capsule)
     }
 
     private class Layer(curve: Float, curveMix: Float, spread: FloatArray) {
@@ -88,9 +92,10 @@ internal class ColorOSEdgeSweep {
             shader.setFloatUniform("uAlpha", nearAlpha.coerceIn(0f, 1f), farAlpha.coerceIn(0f, 1f))
         }
 
-        fun draw(canvas: Canvas, width: Float, height: Float, radius: Float) {
+        fun draw(canvas: Canvas, width: Float, height: Float, radius: Float, capsule: Boolean) {
             shader.setFloatUniform("uSize", width, height)
             shader.setFloatUniform("uRadius", radius)
+            shader.setFloatUniform("uCapsule", if (capsule) 1f else 0f)
             canvas.drawRect(0f, 0f, width, height, paint)
         }
     }
@@ -127,6 +132,7 @@ internal class ColorOSEdgeSweep {
             """
             uniform float2 uSize;
             uniform float uRadius;
+            uniform float uCapsule;
             uniform float uTurn;
             uniform float4 uBands;
             uniform float4 uSpread;
@@ -134,12 +140,15 @@ internal class ColorOSEdgeSweep {
             uniform float2 uCurve;
 
             ${ColorOSLightShaders.ROUNDED_BOX}
+            ${ColorOSLightShaders.CAPSULE}
             ${ColorOSLightShaders.PERIMETER_LIGHT}
 
             half4 main(float2 xy) {
                 float2 extent = uSize * 0.5;
                 float2 pos = xy - extent;
-                float d = roundedBox(pos, extent, clamp(uRadius, 0.0, min(extent.x, extent.y)));
+                float d = uCapsule > 0.5
+                    ? capsule(pos, extent)
+                    : roundedBox(pos, extent, clamp(uRadius, 0.0, min(extent.x, extent.y)));
                 float shape = smoothstep(0.0, -$ANTI_ALIAS, d);
                 if (shape <= 0.001 || d < -max(uBands.y, uBands.w)) {
                     return half4(0.0);
@@ -155,39 +164,20 @@ internal class ColorOSEdgeSweep {
 }
 
 /**
- * Runs the [ColorOSEdgeSweep] round the edge of the card, which has the corner radius [corner],
- * each time [trigger] changes. The value it starts with plays nothing, so a card that is just
- * shown does not flash, and neither does a [trigger] of two nulls or empty strings.
+ * Runs the COS status glow round the edge of the card, which has the corner radius [corner], each
+ * time [trigger] changes. The value it starts with plays nothing, so a card that is just shown does
+ * not flash, and neither does a [trigger] of two nulls or empty strings.
  */
 @Composable
 internal fun Modifier.colorOSStatusGlow(trigger: Pair<String?, String?>, corner: Dp): Modifier {
-    val sweep = remember { runCatching { ColorOSEdgeSweep() }.getOrNull() } ?: return this
-    val progress = remember { Animatable(1f) }
     val seen = remember { arrayOf(trigger) }
-
-    LaunchedEffect(trigger) {
-        if (trigger == seen[0]) return@LaunchedEffect
-        seen[0] = trigger
-        if (trigger.first.isNullOrEmpty() && trigger.second.isNullOrEmpty()) {
-            return@LaunchedEffect
+    val play =
+        remember(trigger) {
+            val changed =
+                trigger != seen[0] &&
+                    !(trigger.first.isNullOrEmpty() && trigger.second.isNullOrEmpty())
+            seen[0] = trigger
+            if (changed) trigger else null
         }
-        progress.snapTo(0f)
-        progress.animateTo(1f, tween(ColorOSEdgeSweep.DURATION_MS, easing = LinearEasing))
-    }
-
-    return drawWithContent {
-        drawContent()
-        val p = progress.value
-        if (p < 1f) {
-            sweep.setProgress(p)
-            drawIntoCanvas {
-                sweep.draw(
-                    it.nativeCanvas,
-                    size.width.toInt(),
-                    size.height.toInt(),
-                    minOf(corner.toPx(), size.minDimension / 2),
-                )
-            }
-        }
-    }
+    return cosStatusGlow(play, corner)
 }

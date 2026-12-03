@@ -96,6 +96,9 @@ import com.android.systemui.animation.Expandable
 import com.android.systemui.brightness.domain.model.GammaBrightness
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.brightness.ui.viewmodel.Drag
+import com.android.systemui.cos.cosPress
+import com.android.systemui.cos.cosSpring
+import com.android.systemui.cos.cosStretch
 import com.android.systemui.qs.footer.ui.compose.rememberSystemSettingEnabled
 import com.android.systemui.shade.QsHeaderImageTint
 import com.android.systemui.qs.panels.ui.compose.GridLayout
@@ -110,6 +113,7 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.ColorOSSliderFill
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalColorOSGlassBlur
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.colorOSGlassBlur
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.colorOSGlassTileMaterial
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.colorOSSwitchArc
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.colorOSTileRim
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberColorOSGlassBlur
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults
@@ -117,8 +121,6 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.InfiniteGridLayout
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalColorOSGridRows
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalColorOSTileSize
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.colorOSIconRowGap
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.colorOSPress
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.colorOSSpring
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSTileLabelHide
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 import com.android.systemui.qs.shared.ui.QuickSettings
@@ -294,15 +296,7 @@ internal fun ContentScope.ColorOSQuickSettingsLayout(
     header: @Composable () -> Unit = {},
     onOpenDevices: () -> Unit = {},
 ) {
-    val chosen by rememberColorOSPinned()
-    val pinned =
-        remember(tiles, chosen) {
-            val bySpec = tiles.associateBy { it.spec.spec }
-            val slots = colorOSPinnedOf(bySpec.keys, chosen)
-            slots.cards.map { spec -> spec?.let(bySpec::get) } to slots.pill?.let(bySpec::get)
-        }
-    val fixed = remember(pinned) { pinned.first.filterNotNull() }
-    val pillTile = pinned.second
+    val (fixed, pillTile) = rememberColorOSFixedTiles(tiles)
     val rest = remember(tiles, fixed, pillTile) { tiles.filterNot { it in fixed || it == pillTile } }
 
     // The fixed tiles are not part of a grid, so make them listen ourselves.
@@ -350,22 +344,156 @@ internal fun ContentScope.ColorOSQuickSettingsLayout(
                     Box(Modifier.fillMaxWidth().height(headerHeight - ColorOSGap)) { header() }
                 }
 
-                // Row 1: Wi-Fi + Bluetooth, or what stands in for the one that is missing
-                if (fixed.isNotEmpty()) {
-                    ColorOSModuleGlass(1, reveal) {
-                        Row(
-                            horizontalArrangement = spacedBy(ColorOSGap),
-                            modifier = Modifier.colorOSModuleReveal(1, reveal),
-                        ) {
-                            fixed.forEach { tile ->
-                                with(infiniteGridLayout) {
-                                    ColorOSWideTile(tile, listening, Modifier.weight(1f))
-                                }
-                            }
-                            if (fixed.size < 2) Box(Modifier.weight(1f))
+                ColorOSTopModules(
+                    fixed = fixed,
+                    pillTile = pillTile,
+                    infiniteGridLayout = infiniteGridLayout,
+                    brightnessViewModel = brightnessViewModel,
+                    audioVolumeInteractor = audioVolumeInteractor,
+                    showMedia = showMedia,
+                    media = media,
+                    mediaHost = mediaHost,
+                    listening = listening,
+                    reveal = reveal,
+                    glass = glass,
+                    tileSize = tileSize,
+                    columnSize = columnSize,
+                    onOpenDevices = onOpenDevices,
+                )
+
+                // Everything else: round icon tiles with labels (the grid handles paging + listening)
+                if (rest.isNotEmpty()) {
+                    ColorOSModuleGlass(4, reveal) {
+                        with(gridLayout) {
+                            TileGrid(
+                                tiles = rest,
+                                modifier =
+                                    // The pager clips its pages, so the grid bows as one.
+                                    Modifier.colorOSSwitchArc()
+                                        .colorOSModuleReveal(4, reveal)
+                                        .fillMaxWidth()
+                                        .padding(top = ColorOSGridTopPadding),
+                                listening = listening,
+                                enableRevealEffect = false,
+                            )
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The tiles the ColorOS panel pins out of its grid: the Wi-Fi and Bluetooth cards, or what stands
+ * in for them, and the tile of the pill next to the ringer switch, if one is picked.
+ */
+@Composable
+private fun rememberColorOSFixedTiles(
+    tiles: List<TileViewModel>
+): Pair<List<TileViewModel>, TileViewModel?> {
+    val chosen by rememberColorOSPinned()
+    return remember(tiles, chosen) {
+        val bySpec = tiles.associateBy { it.spec.spec }
+        val slots = colorOSPinnedOf(bySpec.keys, chosen)
+        slots.cards.mapNotNull { spec -> spec?.let(bySpec::get) } to slots.pill?.let(bySpec::get)
+    }
+}
+
+/**
+ * The quick settings of the collapsed shade in the ColorOS style: the three top modules of the
+ * panel, laid out as the panel lays them out, so the collapsed shade shows the top of the panel
+ * and not the stock tiles. They cascade in with the shade as it is pulled, and their glass, a
+ * window blur that takes no fade of its own, follows [glassAlpha].
+ */
+@Composable
+internal fun ContentScope.ColorOSQuickQuickSettings(
+    tiles: List<TileViewModel>,
+    infiniteGridLayout: InfiniteGridLayout,
+    brightnessViewModel: BrightnessSliderViewModel,
+    audioVolumeInteractor: AudioVolumeInteractor,
+    showMedia: Boolean,
+    media: @Composable (Modifier) -> Unit,
+    mediaHost: @Composable (Modifier) -> Unit,
+    listening: () -> Boolean,
+    glassAlpha: () -> Float,
+    expansion: () -> Float,
+    onOpenDevices: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val (fixed, pillTile) = rememberColorOSFixedTiles(tiles)
+    // The fixed tiles are not part of a grid, so make them listen ourselves.
+    TileListener(fixed + listOfNotNull(pillTile), listening)
+    val reveal: () -> Float = { colorOSExpansionReveal(expansion()) }
+    val glassBlur = rememberColorOSGlassBlur(glassAlpha)
+    val glass = colorOSGlass(blurred = glassBlur != null)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // The panel's four equal columns; the collapsed shade has the room for full size tiles.
+        val columnSize = (maxWidth - ColorOSGap * 3) / 4
+        CompositionLocalProvider(
+            LocalColorOSTileSize provides columnSize,
+            LocalColorOSGlassBlur provides glassBlur,
+        ) {
+            ColorOSTopModules(
+                fixed = fixed,
+                pillTile = pillTile,
+                infiniteGridLayout = infiniteGridLayout,
+                brightnessViewModel = brightnessViewModel,
+                audioVolumeInteractor = audioVolumeInteractor,
+                showMedia = showMedia,
+                media = media,
+                mediaHost = mediaHost,
+                listening = listening,
+                reveal = reveal,
+                glass = glass,
+                tileSize = columnSize,
+                columnSize = columnSize,
+                onOpenDevices = onOpenDevices,
+            )
+        }
+    }
+}
+
+/**
+ * The three top modules of the ColorOS panel: the Wi-Fi and Bluetooth tiles, the media card with
+ * the tall sliders, and My Devices with the ringer switch. The expanded panel and the collapsed
+ * shade lay them out the same.
+ */
+@Composable
+internal fun ContentScope.ColorOSTopModules(
+    fixed: List<TileViewModel>,
+    pillTile: TileViewModel?,
+    infiniteGridLayout: InfiniteGridLayout,
+    brightnessViewModel: BrightnessSliderViewModel,
+    audioVolumeInteractor: AudioVolumeInteractor,
+    showMedia: Boolean,
+    media: @Composable (Modifier) -> Unit,
+    mediaHost: @Composable (Modifier) -> Unit,
+    listening: () -> Boolean,
+    reveal: () -> Float,
+    glass: ColorOSGlass,
+    tileSize: Dp,
+    columnSize: Dp,
+    onOpenDevices: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = spacedBy(ColorOSGap)) {
+            // Row 1: Wi-Fi + Bluetooth, or what stands in for the one that is missing
+            if (fixed.isNotEmpty()) {
+                ColorOSModuleGlass(1, reveal) {
+                    Row(
+                        horizontalArrangement = spacedBy(ColorOSGap),
+                        modifier = Modifier.colorOSSwitchArc().colorOSModuleReveal(1, reveal),
+                    ) {
+                        fixed.forEach { tile ->
+                            with(infiniteGridLayout) {
+                                ColorOSWideTile(tile, listening, Modifier.weight(1f))
+                            }
+                        }
+                        if (fixed.size < 2) Box(Modifier.weight(1f))
+                    }
+                }
+            }
 
                 // Row 2: media + tall brightness + tall volume, on the same four columns as the round
             // tiles below: the media card covers columns 1-2 and each slider one of columns 3-4.
@@ -375,7 +503,8 @@ internal fun ContentScope.ColorOSQuickSettingsLayout(
                 Row(
                     horizontalArrangement = spacedBy(ColorOSGap),
                     modifier =
-                        Modifier.colorOSModuleReveal(2, reveal)
+                        Modifier.colorOSSwitchArc()
+                            .colorOSModuleReveal(2, reveal)
                             .fillMaxWidth()
                             .height(moduleHeight),
                 ) {
@@ -413,56 +542,37 @@ internal fun ContentScope.ColorOSQuickSettingsLayout(
             }
 
             // Row 3: My Devices + ringer switch, as ColorOS 17 has them. The mobile data tile is
-                // one of the round tiles below.
-                ColorOSModuleGlass(3, reveal) {
-                    Row(
-                        horizontalArrangement = spacedBy(ColorOSGap),
-                        modifier = Modifier.colorOSModuleReveal(3, reveal),
-                    ) {
-                        if (pillTile != null) {
-                            with(infiniteGridLayout) {
-                                ColorOSWideTile(pillTile, listening, Modifier.weight(1f))
-                            }
-                        } else {
-                            ColorOSMyDevices(
-                                glass = glass,
-                                height = tileSize,
-                                onClick = onOpenDevices,
-                                modifier = Modifier.weight(1f),
-                            )
+            // one of the round tiles below.
+            ColorOSModuleGlass(3, reveal) {
+                Row(
+                    horizontalArrangement = spacedBy(ColorOSGap),
+                    modifier = Modifier.colorOSSwitchArc().colorOSModuleReveal(3, reveal),
+                ) {
+                    if (pillTile != null) {
+                        with(infiniteGridLayout) {
+                            ColorOSWideTile(pillTile, listening, Modifier.weight(1f))
                         }
-                        ColorOSRingerSwitch(
-                            audioVolumeInteractor = audioVolumeInteractor,
+                    } else {
+                        ColorOSMyDevices(
                             glass = glass,
                             height = tileSize,
+                            onClick = onOpenDevices,
                             modifier = Modifier.weight(1f),
                         )
                     }
-                }
-
-                // Everything else: round icon tiles with labels (the grid handles paging + listening)
-                if (rest.isNotEmpty()) {
-                    ColorOSModuleGlass(4, reveal) {
-                        with(gridLayout) {
-                            TileGrid(
-                                tiles = rest,
-                                modifier =
-                                    Modifier.colorOSModuleReveal(4, reveal)
-                                        .fillMaxWidth()
-                                        .padding(top = ColorOSGridTopPadding),
-                                listening = listening,
-                                enableRevealEffect = false,
-                            )
-                        }
-                    }
+                    ColorOSRingerSwitch(
+                        audioVolumeInteractor = audioVolumeInteractor,
+                        glass = glass,
+                        height = tileSize,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
-        }
     }
 }
 
 /** Colours shared by the ColorOS glass cards, matching the tile glass in Tile.kt. */
-private data class ColorOSGlass(
+internal data class ColorOSGlass(
     val fill: Color,
     val iconOff: Color,
     val accent: Color,
@@ -473,7 +583,7 @@ private data class ColorOSGlass(
 )
 
 @Composable
-private fun colorOSGlass(blurred: Boolean): ColorOSGlass {
+internal fun colorOSGlass(blurred: Boolean): ColorOSGlass {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val accent = ColorOSSliderBlue
@@ -528,7 +638,7 @@ private fun ColorOSMyDevices(
         modifier =
             modifier
                 .height(height)
-                .colorOSPress(pressSource)
+                .cosPress(pressSource)
                 .glassSurface(glass, shape)
                 .clickable(
                     interactionSource = pressSource,
@@ -634,7 +744,7 @@ private fun ColorOSVerticalSlider(
     Box(
         modifier =
             modifier
-                .colorOSStretch()
+                .cosStretch()
                 .glassSurface(glass, shape)
                 .semantics { contentDescription = label }
                 .pointerInput(Unit) {
@@ -867,7 +977,7 @@ private fun ColorOSRingerSwitch(
     val bubbleColor by
         animateColorAsState(
             if (glass.dark) ColorOSActiveFill else colorOSRingerLightBubble(modes[selected].mode),
-            colorOSSpring(0f, 0.3f),
+            cosSpring(0f, 0.3f),
             label = "colorOSRingerBubbleColor",
         )
 
@@ -884,7 +994,7 @@ private fun ColorOSRingerSwitch(
         val indicatorX by
             animateFloatAsState(
                 selected * segmentPx + (segmentPx - bubblePx) / 2f + nudge,
-                colorOSSpring(0.25f, 0.3f),
+                cosSpring(0.25f, 0.3f),
                 label = "colorOSRingerIndicator",
             )
         // requiredSize: the slot can be a little narrower than the bubble on small screens, and
@@ -899,7 +1009,7 @@ private fun ColorOSRingerSwitch(
                 val shift by
                     animateFloatAsState(
                         nudge,
-                        colorOSSpring(0f, 0.35f),
+                        cosSpring(0f, 0.35f),
                         label = "colorOSRingerNudge",
                     )
                 ColorOSRingerButton(
@@ -931,7 +1041,7 @@ private fun ColorOSRingerButton(
     val scale by
         animateFloatAsState(
             if (selected) 1.2f else 1f,
-            colorOSSpring(0f, 0.25f),
+            cosSpring(0f, 0.25f),
             label = "colorOSRingerScale",
         )
     val color by
@@ -941,7 +1051,7 @@ private fun ColorOSRingerButton(
                 glass.dark -> ColorOSRingerRed
                 else -> Color.White
             },
-            colorOSSpring(0f, 0.3f),
+            cosSpring(0f, 0.3f),
             label = "colorOSRingerColor",
         )
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(mode.animation))
@@ -962,10 +1072,10 @@ private fun ColorOSRingerButton(
     Box(
         modifier =
             modifier
-                .colorOSPress(
+                .cosPress(
                     pressSource,
-                    press = colorOSSpring(0.18f, 0.13f),
-                    release = colorOSSpring(0.62f, 0.35f),
+                    press = cosSpring(0.18f, 0.13f),
+                    release = cosSpring(0.62f, 0.35f),
                 )
                 .semantics { contentDescription = mode.label }
                 .pointerInput(mode.mode) {
@@ -1130,7 +1240,7 @@ private fun ColorOSHeaderButton(
                         b.bottom.roundToInt(),
                     )
                 }
-                .colorOSPress(pressSource)
+                .cosPress(pressSource)
                 .semantics {
                     role = Role.Button
                     contentDescription = description

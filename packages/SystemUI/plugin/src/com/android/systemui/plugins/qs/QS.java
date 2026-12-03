@@ -115,6 +115,20 @@ public interface QS extends FragmentBase {
      */
     boolean isHeaderShown();
 
+    /** Returns whether the point, in QS view coordinates, is on the expanded QS content. */
+    default boolean isPointInContent(float x, float y) {
+        return false;
+    }
+
+    /** Sets whether QS is laid out as its own dual shade panel. */
+    default void setDualShade(boolean dualShade) {}
+
+    /**
+     * Sets how far a running dual shade switch is, from the notifications (0) to quick settings
+     * (1), or a negative value when none runs, and whether it started from quick settings.
+     */
+    default void setDualShadeSwitchArc(float progress, boolean fromQs) {}
+
     /** Sets whether the squishiness fraction should be updated on the media host. */
     default void setShouldUpdateSquishinessOnMedia(boolean shouldUpdate) {}
 

@@ -18,6 +18,10 @@
 
 package com.android.systemui.media.remedia.ui.compose
 
+import androidx.compose.foundation.layout.height
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.ui.compose.StyledNavigationSeekBar
+import com.android.systemui.media.controls.ui.compose.rememberMediaSeekBarStyle
 import android.util.Log
 import android.view.ViewConfiguration
 import androidx.compose.animation.AnimatedVisibility
@@ -63,7 +67,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1496,6 +1499,17 @@ private fun ContentScope.Navigation(
                 if (isSeekBarVisible) {
                     // To allow the seek bar slider to fade in and out, it's tagged as an element.
                     Element(key = Media.Elements.SeekBarSlider, modifier = Modifier.weight(1f)) {
+                        val seekBarStyle by rememberMediaSeekBarStyle()
+                        if (seekBarStyle != MediaSeekBarStyle.DEFAULT) {
+                            StyledNavigationSeekBar(
+                                navigation = viewModel,
+                                style = seekBarStyle,
+                                artwork = null,
+                                isPlaying = viewModel.isSquiggly,
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            )
+                            return@Element
+                        }
                         val sliderDragDelta = remember {
                             // Not a mutableStateOf - this is never accessed in composition and
                             // using an anonymous object avoids generics boxing of inline Offset.

@@ -219,6 +219,10 @@
     <string name="ax_dynamic_bar_hotspot_devices"><xliff:g id="count" example="3">%d</xliff:g> devices</string>
     <string name="ax_dynamic_bar_wireless_charging">Wireless Charging</string>
     <string name="ax_dynamic_bar_until_full">until full</string>
+    <string name="ax_dynamic_bar_charger_current">Current</string>
+    <string name="ax_dynamic_bar_charger_power">Power</string>
+    <string name="ax_dynamic_bar_charger_voltage">Voltage</string>
+    <string name="ax_dynamic_bar_charger_temperature">Temp</string>
     <string name="ax_dynamic_bar_battery_saver">Battery Saver</string>
     <string name="ax_dynamic_bar_on_battery">On battery</string>
     <string name="ax_dynamic_bar_low_battery">Low battery</string>
@@ -278,6 +282,8 @@
     <string name="ax_dynamic_bar_sports_final">Final</string>
     <string name="ax_dynamic_bar_sports_halftime">Halftime</string>
     <string name="ax_dynamic_bar_sports_upcoming">Upcoming</string>
+    <string name="ax_dynamic_bar_call_speaker">Speaker</string>
+    <string name="ax_dynamic_bar_call_mute">Mute</string>
 
     <!-- Screenshot -->
     <string name="quick_settings_screenshot_label">Screenshot</string>
@@ -597,4 +603,19 @@
     <string name="qs_custom_slider_under">Under tiles</string>
     <string name="qs_custom_slider_by_player">By the player</string>
     <string name="qs_custom_mix_footer">Footer buttons</string>
+
+    <!-- Harmony QS panel style -->
+    <string name="harmony_control_centre">Control Centre</string>
+    <string name="harmony_not_playing">Not playing</string>
+    <string name="harmony_devices">Devices</string>
+    <string name="harmony_cast_hint">Tap to cast your screen</string>
+    <string name="harmony_connected">Connected</string>
+    <string name="harmony_edit_title">Edit control centre</string>
+    <string name="harmony_edit_subtitle">Long press and drag to rearrange</string>
+    <string name="harmony_edit_more">More toggles</string>
+
+    <string name="oneui_toggles_empty">No quick settings toggles</string>
+    <string name="oneui_play_music">Play music</string>
+    <string name="oneui_expandable_area">Expandable area</string>
+    <string name="oneui_edit_all">Edit all tiles</string>
 </resources>

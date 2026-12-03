@@ -8,6 +8,7 @@ package com.android.systemui.shade.ui.composable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,15 +21,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneTransitionLayoutState
 import com.android.compose.animation.scene.content.state.TransitionState
-import com.android.systemui.qs.shared.style.LiquidGlass
+import com.android.systemui.cos.CosFeature
+import com.android.systemui.cos.rememberCosFeature
 import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
 import com.android.systemui.qs.shared.style.glassBlurRegion
-import com.android.systemui.qs.shared.style.liquidGlassOnShade
+import com.android.systemui.qs.shared.style.liquidGlassEnabled
 import com.android.systemui.scene.shared.model.Overlays
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -37,10 +39,7 @@ private val Shades = setOf<OverlayKey>(Overlays.NotificationsShade, Overlays.Qui
 
 @Composable
 fun CosShadeGlass(state: SceneTransitionLayoutState, launchingActivity: StateFlow<Boolean>) {
-    val context = LocalContext.current
-    val cosStyle = remember(context) { LiquidGlass.cosStyle(context) }.value
-    val colorOsPanel = remember(context) { LiquidGlass.colorOsPanel(context) }.value
-    if (!liquidGlassOnShade() || !(cosStyle || colorOsPanel)) return
+    if (!liquidGlassEnabled() || !rememberCosFeature(CosFeature.Shade)) return
     val dark = isSystemInDarkTheme()
     // An app launched from a shade draws above the shade until its animation ends, then drops
     // below it for a frame before the shade goes away. Fade the glass out while the app opens and
@@ -62,6 +61,24 @@ fun CosShadeGlass(state: SceneTransitionLayoutState, launchingActivity: StateFlo
             label = "COS shade glass launch fade",
         )
     val visibility = remember(state) { { shadeVisibility(state) * launchAlpha } }
+    if (!com.android.systemui.shade.rememberShadeBlur()) {
+        // Shade blur off: AOSP's solid panel tone behind both shades.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val solid =
+            androidx.compose.ui.graphics.Color(
+                com.android.systemui.shade.ui.ShadeColors.shadePanel(
+                    context,
+                    blurSupported = false,
+                    withScrim = false,
+                )
+            )
+        Spacer(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = visibility() }
+                .background(solid)
+        )
+        return
+    }
     CompositionLocalProvider(LocalGlassBlurAlpha provides visibility) {
         Spacer(
             Modifier.fillMaxSize()

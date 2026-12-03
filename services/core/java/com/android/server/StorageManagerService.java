@@ -2657,6 +2657,8 @@ class StorageManagerService extends IStorageManager.Stub
         Objects.requireNonNull(fsUuid);
         synchronized (mLock) {
             final VolumeRecord rec = mRecords.get(fsUuid);
+            if (rec == null)
+                return;
             rec.nickname = nickname;
             mCallbacks.notifyVolumeRecordChanged(rec);
             writeSettingsLocked();
@@ -2672,6 +2674,8 @@ class StorageManagerService extends IStorageManager.Stub
         Objects.requireNonNull(fsUuid);
         synchronized (mLock) {
             final VolumeRecord rec = mRecords.get(fsUuid);
+            if (rec == null)
+                return;
             rec.userFlags = (rec.userFlags & ~mask) | (flags & mask);
             mCallbacks.notifyVolumeRecordChanged(rec);
             writeSettingsLocked();
@@ -4594,6 +4598,15 @@ class StorageManagerService extends IStorageManager.Stub
             // Get some easy cases out of the way first
             if (Process.isIsolated(uid) || Process.isSdkSandboxUid(uid)) {
                 return StorageManager.MOUNT_MODE_EXTERNAL_NONE;
+            }
+
+            // Processes may be started before servicesReady().
+            if (mIPackageManager == null) {
+                mPmInternal = LocalServices.getService(PackageManagerInternal.class);
+                mIPackageManager = IPackageManager.Stub.asInterface(
+                        ServiceManager.getService("package"));
+                mIAppOpsService = IAppOpsService.Stub.asInterface(
+                        ServiceManager.getService(Context.APP_OPS_SERVICE));
             }
 
             final String[] packagesForUid = mIPackageManager.getPackagesForUid(uid);

@@ -143,6 +143,9 @@ constructor(
         /** IDs for transitions and constraints for the [MotionLayout]. */
         @VisibleForTesting internal val HEADER_TRANSITION_ID = R.id.header_transition
 
+        /** [HEADER_TRANSITION_ID] for the ColorOS header, which keeps its carrier row in QQS. */
+        internal val COLOROS_HEADER_TRANSITION_ID = R.id.coloros_header_transition
+
         @VisibleForTesting
         internal val LARGE_SCREEN_HEADER_TRANSITION_ID = R.id.large_screen_header_transition
         @VisibleForTesting internal val QQS_HEADER_CONSTRAINT = R.id.qqs_header_constraint
@@ -184,6 +187,13 @@ constructor(
     private val mShadeCarrierGroup: ShadeCarrierGroup = header.requireViewById(R.id.carrier_group)
     private val systemIconsHoverContainer: View =
         header.requireViewById(R.id.hover_system_icons_container)
+    // Shown by the ColorOS collapsed header only, see qqs_header_coloros.
+    private val colorOSNotificationSettings: View =
+        header.requireViewById(R.id.coloros_notification_settings)
+
+    /** AOSP's dual shade header chips, behind the slim header row. */
+    private val dualShadeChips =
+        DualShadeHeaderChips(header, listOf(clock, date), systemIconsHoverContainer, date)
 
     private var roundedCorners = 0
     private var cutout: DisplayCutout? = null
@@ -240,7 +250,7 @@ constructor(
     var shadeExpandedFraction = -1f
         set(value) {
             if (qsVisible && field != value) {
-                header.alpha = ShadeInterpolation.getContentAlpha(value)
+                header.alpha = ShadeInterpolation.getContentAlpha(value) * dualShadeSideAlpha
                 field = value
                 updateIgnoredSlots()
             }
@@ -393,11 +403,12 @@ constructor(
 
     fun updateQsHeaderClockDateVisibility() {
         if (qsClockStyle != 0) {
-            val color = Color.TRANSPARENT
-            val colorStateList = ColorStateList.valueOf(color)
+            val colorStateList = ColorStateList.valueOf(Color.TRANSPARENT)
             clock.setTextColor(colorStateList)
             date.setTextColor(colorStateList)
-        }  
+        } else {
+            updateColors()
+        }
     }
 
     override fun onInit() {
@@ -405,6 +416,7 @@ constructor(
         // not clip it.
         header.clipChildren = false
         header.clipToPadding = false
+        header.background = dualShadeChips
         variableDateViewControllerFactory.create(date as VariableDateView).init()
 
         val fgColor = getFgColor()
@@ -425,7 +437,7 @@ constructor(
             addView(batteryComposeView, -1)
         }
 
-        batteryComposeView.setOnClickListener { launchBatteryActivity() }
+        batteryComposeView.setOnClickListener { if (!switchWithChip(true)) launchBatteryActivity() }
 
         carrierIconSlots =
             listOf(
@@ -514,7 +526,9 @@ constructor(
         header.setOnApplyWindowInsetsListener(insetListener)
 
         clock.addOnLayoutChangeListener(clockPivotListener)
-        clock.setOnClickListener { launchClockActivity() }
+        clock.setOnClickListener { if (!switchWithChip(false)) launchClockActivity() }
+        date.setOnClickListener { if (!switchWithChip(false)) launchCalendarActivity() }
+        colorOSNotificationSettings.setOnClickListener { launchNotificationSettings() }
 
         dumpManager.registerDumpable(this)
         configurationController.addCallback(configurationControllerListener)
@@ -537,6 +551,8 @@ constructor(
 
     override fun onViewDetached() {
         clock.setOnClickListener(null)
+        date.setOnClickListener(null)
+        colorOSNotificationSettings.setOnClickListener(null)
         clock.removeOnLayoutChangeListener(clockPivotListener)
         privacyIconsController.chipVisibilityListener = null
         dumpManager.unregisterDumpable(this::class.java.simpleName)
@@ -567,6 +583,7 @@ constructor(
                     updateResources()
                     updateTransition()
                     updateCarrierGroupPadding()
+                    updateIgnoredSlots()
                 }
             }
 
@@ -602,6 +619,12 @@ constructor(
         )
     }
 
+    private fun launchNotificationSettings() {
+        activityStarter.postStartActivityDismissingKeyguard(
+            Intent(Settings.ACTION_NOTIFICATION_SETTINGS), 0
+        )
+    }
+
     @VisibleForTesting
     internal fun launchClockActivity() {
         if (nextAlarmIntent != null) {
@@ -611,11 +634,22 @@ constructor(
         }
     }
 
+    private fun launchCalendarActivity() {
+        val intent =
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR)
+        if (intent.resolveActivity(context.packageManager) != null) {
+            activityStarter.postStartActivityDismissingKeyguard(intent, 0 /* delay */)
+        }
+    }
+
     private fun loadConstraints() {
         // Use resources.getXml instead of passing the resource id due to bug b/205018300
         header
             .getConstraintSet(QQS_HEADER_CONSTRAINT)
-            .load(context, resources.getXml(R.xml.qqs_header))
+            .load(
+                context,
+                resources.getXml(if (colorOSStyle) R.xml.qqs_header_coloros else R.xml.qqs_header),
+            )
         header
             .getConstraintSet(QS_HEADER_CONSTRAINT)
             .load(
@@ -702,6 +736,64 @@ constructor(
         updateBatteryMode()
     }
 
+    /**
+     * Shows AOSP's dual shade chips behind the slim header while the dual shade keeps it, at
+     * [progress] of the switch from the notifications (0) to quick settings (1).
+     */
+    fun setDualShadeChips(shown: Boolean, progress: Float) {
+        val wasShown = dualShadeChips.shown
+        dualShadeChips.update(shown, progress)
+        if (shown == wasShown) return
+        // The status icons have no tap of their own in the slim header, so they take the chip's
+        // tap while the chips are shown. The clock, the date and the battery keep theirs on the
+        // chip of the side that is shown, see switchWithChip.
+        if (!largeScreenActive) {
+            systemIconsHoverContainer.setOnClickListener(
+                if (shown) View.OnClickListener { switchWithChip(true) } else null
+            )
+            systemIconsHoverContainer.isClickable = shown
+        }
+        updateScrollY()
+    }
+
+    /** How much of the header the side of the dual shade being switched to or from shows. */
+    private var dualShadeSideAlpha = 1f
+
+    /**
+     * Moves the header of the side the ColorOS dual shade shows with that side while it switches,
+     * as each side has its own header on ColorOS: it slides out with the side being left and fades
+     * out by the middle of the switch, where the header of the other side takes its place and
+     * comes in with it. [alpha] 1 and [translationX] 0 keep the header where it is.
+     */
+    fun setDualShadeSideHeader(alpha: Float, translationX: Float) {
+        header.translationX = translationX
+        if (dualShadeSideAlpha == alpha) return
+        dualShadeSideAlpha = alpha
+        if (qsVisible && shadeExpandedFraction >= 0f) {
+            header.alpha = ShadeInterpolation.getContentAlpha(shadeExpandedFraction) * alpha
+        }
+    }
+
+    /** Switches the dual shade to a side when its chip is tapped. */
+    fun interface DualShadeChipClickListener {
+        fun onChipClicked(toQs: Boolean)
+    }
+
+    var dualShadeChipClickListener: DualShadeChipClickListener? = null
+
+    /**
+     * As AOSP's dual shade chips do, a tap on the chip of the other side switches to it. Returns
+     * whether it did, so a tap on the chip of the side that is shown keeps its own action.
+     */
+    private fun switchWithChip(toQs: Boolean): Boolean {
+        if (!dualShadeChips.shown) return false
+        val onQs = dualShadeChips.progress >= 0.5f
+        if (onQs == toQs) return false
+        val listener = dualShadeChipClickListener ?: return false
+        listener.onChipClicked(toQs)
+        return true
+    }
+
     private fun updateBatteryMode() {
         qsBatteryModeController.getBatteryMode(cutout, qsExpandedFraction)?.let {
             showBatteryEstimate.value = it == MODE_ESTIMATE
@@ -710,7 +802,9 @@ constructor(
 
     private fun updateScrollY() {
         if (!largeScreenActive) {
-            header.scrollY = qsScrollY
+            // The dual shade chips are the background of the header, which does not scroll, so
+            // the slim row stays where they are while the quick settings scroll under it.
+            header.scrollY = if (dualShadeChips.shown) 0 else qsScrollY
         }
     }
 
@@ -755,7 +849,9 @@ constructor(
             systemIconsHoverContainer.setOnClickListener { shadeCollapseAction?.run() }
         } else {
             logInstantEvent("Small screen constraints set")
-            header.setTransition(HEADER_TRANSITION_ID)
+            header.setTransition(
+                if (colorOSStyle) COLOROS_HEADER_TRANSITION_ID else HEADER_TRANSITION_ID
+            )
             systemIconsHoverContainer.setOnClickListener(null)
             systemIconsHoverContainer.isClickable = false
         }
@@ -795,7 +891,11 @@ constructor(
 
     private fun updateIgnoredSlots() {
         // switching from QQS to QS state halfway through the transition
-        if (singleCarrier || (!largeScreenActive && qsExpandedFraction < 0.5)) {
+        // The ColorOS header shows the carrier row in both states, with its own signal icons.
+        if (
+            singleCarrier ||
+                (!largeScreenActive && qsExpandedFraction < 0.5 && !colorOSStyle)
+        ) {
             iconContainer.removeIgnoredSlots(carrierIconSlots)
         } else {
             iconContainer.addIgnoredSlots(carrierIconSlots)

@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.cos.CosFeature
+import com.android.systemui.cos.rememberCosFeature
 import com.android.systemui.res.R
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -81,10 +83,7 @@ object LiquidGlass {
     private const val STYLE_SETTING = "liquid_glass_style"
     private const val DUAL_TONE_SETTING = "liquid_glass_dual_tone"
 
-    private const val QS_PANEL_STYLE_COLOROS = 2
-
     private var state: State<Boolean>? = null
-    private var colorOsPanelState: State<Boolean>? = null
     private var cosState: State<Boolean>? = null
     private var dualToneState: State<Boolean>? = null
 
@@ -147,61 +146,37 @@ object LiquidGlass {
                     }
             }
 
-    /**
-     * Whether the ColorOS QS panel is picked. It no longer gates Liquid Glass, the global switch
-     * decides that. It only picks the ColorOS card material, and keeps the dual tone shade off.
-     */
-    fun colorOsPanel(context: Context): State<Boolean> =
-        colorOsPanelState
-            ?: synchronized(this) {
-                colorOsPanelState
-                    ?: run {
-                        val resolver = context.applicationContext.contentResolver
-                        val read = {
-                            Settings.System.getIntForUser(
-                                resolver,
-                                Settings.System.QS_PANEL_STYLE,
-                                0,
-                                UserHandle.USER_CURRENT,
-                            ) == QS_PANEL_STYLE_COLOROS
-                        }
-                        val value = mutableStateOf(read())
-                        resolver.registerContentObserver(
-                            Settings.System.getUriFor(Settings.System.QS_PANEL_STYLE),
-                            false,
-                            object : ContentObserver(Handler(Looper.getMainLooper())) {
-                                override fun onChange(selfChange: Boolean) {
-                                    value.value = read()
-                                }
-                            },
-                            UserHandle.USER_ALL,
-                        )
-                        value.also { colorOsPanelState = it }
-                    }
-            }
-
     fun enabled(context: Context): State<Boolean> =
         state
             ?: synchronized(this) {
                 state
                     ?: run {
                         val resolver = context.applicationContext.contentResolver
+                        // Glass without the shade blur under it reads as broken tiles and a
+                        // dark header on a light panel, so it follows the shade blur toggle.
                         val read = {
                             Settings.Secure.getIntForUser(resolver, SETTING, 0, UserHandle.USER_CURRENT) !=
-                                0
+                                0 &&
+                                com.android.systemui.shade.ShadeBlur.isOn(
+                                    context.applicationContext
+                                )
                         }
                         val value = mutableStateOf(read())
                         LiquidGlassTune.start()
-                        resolver.registerContentObserver(
-                            Settings.Secure.getUriFor(SETTING),
-                            false,
+                        val observer =
                             object : ContentObserver(Handler(Looper.getMainLooper())) {
                                 override fun onChange(selfChange: Boolean) {
                                     value.value = read()
                                 }
-                            },
-                            UserHandle.USER_ALL,
-                        )
+                            }
+                        for (key in listOf(SETTING, com.android.systemui.shade.ShadeBlur.KEY)) {
+                            resolver.registerContentObserver(
+                                Settings.Secure.getUriFor(key),
+                                false,
+                                observer,
+                                UserHandle.USER_ALL,
+                            )
+                        }
                         value.also { state = it }
                     }
             }
@@ -209,40 +184,31 @@ object LiquidGlass {
     @JvmStatic fun isEnabled(context: Context): Boolean = enabled(context).value
 
     /**
-     * Whether the shade and its notifications draw Liquid Glass: the global switch alone, under
-     * the ColorOS panel too. This only decides the glass surfaces. The shade colors always come
-     * from ShadeColors and its shade_color_style, which Liquid Glass does not replace.
+     * Whether the shade's header and empty-shade text are white in the light theme too:
+     * iOS and ColorOS both draw them white over their glass.
      */
-    @JvmStatic fun isOnShade(context: Context): Boolean = enabled(context).value
+    @JvmStatic
+    fun whiteShadeContent(context: Context): Boolean = LiquidGlassShade.ownsShade(context)
 
     /**
-     * Whether the shade's header and empty-shade text are white in the light theme too. PenguinOS
-     * does that because its glass shade is always dark. Here the shade colors stay with
-     * ShadeColors, so the light shade is light and its text follows the theme.
+     * [context] itself, or a dark-theme copy of it when [whiteShadeContent] asks for white shade
+     * content in the light theme: resolve on-surface colors from it.
      */
     @JvmStatic
-    @Suppress("UNUSED_PARAMETER")
-    fun whiteShadeContent(context: Context): Boolean = false
+    fun whiteShadeContext(context: Context): Context {
+        val config = context.resources.configuration
+        val night = config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        if (night || !whiteShadeContent(context)) return context
+        val dark = android.content.res.Configuration(config)
+        dark.uiMode = (dark.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return context.createConfigurationContext(dark)
+    }
 
-    /**
-     * Whether the shade cards take the ColorOS glass: Liquid Glass on the shade, with the ColorOS
-     * Liquid Glass style or the ColorOS panel. Penguin keys this off its COS shade feature, the
-     * ColorOS panel is the equivalent here.
-     */
-    @JvmStatic
-    fun isCosStyle(context: Context): Boolean =
-        isOnShade(context) && (cosStyle(context).value || colorOsPanel(context).value)
-
-    /** Dual tone shade: Liquid Glass on the shade, the switch on, off under the ColorOS panel. */
-    @JvmStatic
-    fun isDualToneShade(context: Context): Boolean =
-        isOnShade(context) && dualTone(context).value && !colorOsPanel(context).value
-
-    /** Needs [isOnShade] to have been called once with a context, which starts the observers. */
     @JvmStatic
     fun notificationGap(res: Resources, default: Int): Int =
-        if (state?.value == true)
-            (NOTIFICATION_GAP_DP * res.displayMetrics.density).roundToInt()
+        if (state?.value == true) (NOTIFICATION_GAP_DP * res.displayMetrics.density).roundToInt()
         else default
 
     private const val NOTIFICATION_GAP_DP = 8
@@ -884,9 +850,6 @@ fun Modifier.glassRim(shape: Shape, strength: Float = 1f): Modifier =
         else -> glassBlurRegion(shape).liquidGlassRim(shape, strength)
     }
 
-/** [liquidGlassEnabled] for the shade and its QS surfaces, the ColorOS panel included. */
-@Composable fun liquidGlassOnShade(): Boolean = liquidGlassEnabled()
-
 @Composable
 fun liquidGlassCosStyle(): Boolean {
     val context = LocalContext.current
@@ -904,10 +867,9 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0): Modifier {
     val view = LocalView.current
     val drawable = remember(view) { arrayOfNulls<BackgroundBlurDrawable>(1) }
     LiquidGlassTune.generation.value
-    val context = LocalContext.current
-    val cosShade = remember(context) { LiquidGlass.colorOsPanel(context) }.value
+    val cosShade = rememberCosFeature(CosFeature.Shade)
     val panelBlur = LiquidGlassTune.f("cos_panel_blur", 62.0f)
-    val radius =
+    val glassRadius =
         if (material >= 5) panelBlur.toInt()
         else if (material != 0) LiquidGlassTune.f("cos_blur", 62.0f).toInt()
         // Over the COS shade glass, tiles at the panel's radius reuse its blur pass in
@@ -915,6 +877,9 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0): Modifier {
         else if (cosShade) LiquidGlassTune.f("tile_blur_cos", panelBlur).toInt()
         else LiquidGlassTune.f("tile_blur", 90.0f).toInt()
     val allowed = LocalGlassBlurAllowed.current
+    // The shade blur toggle: off, the shade glass falls back to solid panels.
+    val shadeBlur = com.android.systemui.shade.rememberShadeBlur()
+    val radius = if (shadeBlur) glassRadius else 0
     SideEffect { if (radius <= 0) drawable[0]?.setVisible(false, false) }
     DisposableEffect(view) { onDispose { drawable[0]?.setVisible(false, false) } }
     if (radius <= 0) return this

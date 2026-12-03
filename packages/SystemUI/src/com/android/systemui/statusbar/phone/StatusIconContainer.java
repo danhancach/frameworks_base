@@ -363,7 +363,24 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
      * position, and then deciding if it should be shown as an icon, a dot, or hidden.
      */
     private void calculateIconTranslations() {
+        // Traffic gives way first: drop it and lay out again if anything overflowed.
+        if (layoutIconStates(false)) {
+            layoutIconStates(true);
+        }
+
+        // Stole this from NotificationIconContainer. Not optimal but keeps the layout logic clean
+        if (isLayoutRtl()) {
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                StatusIconState state = getViewStateFromChild(child);
+                state.setXTranslation(getWidth() - state.getXTranslation() - child.getWidth());
+            }
+        }
+    }
+
+    private boolean layoutIconStates(boolean dropTraffic) {
         mLayoutStates.clear();
+        boolean hasTraffic = false;
         float width = getWidth();
         float translationX = width - getPaddingEnd();
         float contentStart = getPaddingStart();
@@ -379,7 +396,8 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             StatusIconState childState = getViewStateFromChild(child);
 
             if (!iconView.isIconVisible() || iconView.isIconBlocked()
-                    || mIgnoredSlots.contains(iconView.getSlot())) {
+                    || mIgnoredSlots.contains(iconView.getSlot())
+                    || (dropTraffic && child instanceof NetworkTraffic)) {
                 childState.visibleState = STATE_HIDDEN;
                 if (DEBUG) Log.d(TAG, "skipping child (" + iconView.getSlot() + ") not visible");
                 continue;
@@ -391,6 +409,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             childState.visibleState = STATE_ICON;
             childState.setXTranslation(translationX);
             mLayoutStates.add(0, childState);
+            hasTraffic |= child instanceof NetworkTraffic;
 
             // Shift translationX over by mIconSpacing for the next view.
             translationX -= mIconSpacing;
@@ -436,15 +455,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
                 }
             }
         }
-
-        // Stole this from NotificationIconContainer. Not optimal but keeps the layout logic clean
-        if (isLayoutRtl()) {
-            for (int i = 0; i < childCount; i++) {
-                View child = getChildAt(i);
-                StatusIconState state = getViewStateFromChild(child);
-                state.setXTranslation(width - state.getXTranslation() - child.getWidth());
-            }
-        }
+        return hasTraffic && firstUnderflowIndex != -1;
     }
 
     private void applyIconStates() {
@@ -481,7 +492,10 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
     }
 
     private static int getViewTotalWidth(View child) {
-        return child.getWidth() + child.getPaddingStart() + child.getPaddingEnd();
+        // A view that just became visible may not have been laid out yet, so fall back to the
+        // measured width rather than reserving no space for it.
+        final int width = Math.max(child.getWidth(), child.getMeasuredWidth());
+        return width + child.getPaddingStart() + child.getPaddingEnd();
     }
 
     /** A {@link ViewState} that also stores the icon's visibility state. */
@@ -516,7 +530,11 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             boolean animateVisibility = true;
 
             // Figure out which properties of the state transition (if any) we need to animate
-            if (justAdded
+            if (view instanceof NetworkTraffic) {
+                // Traffic toggles its own visibility as it auto-hides, so the fade-in below can
+                // be cancelled or skipped and leave it laid out at alpha 0.
+                animationProperties = null;
+            } else if (justAdded
                     || icon.getVisibleState() == STATE_HIDDEN && visibleState == STATE_ICON) {
                 // Icon is appearing, fade it in by putting it where it will be and animating alpha
                 super.applyToView(view);
@@ -537,10 +555,20 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             }
 
             icon.setVisibleState(visibleState, animateVisibility);
+            // Traffic hides through its own view visibility, which the base state would undo.
+            int ownVisibility = view.getVisibility();
             if (animationProperties != null && !qsExpansionTransitioning) {
                 animateTo(view, animationProperties);
             } else {
                 super.applyToView(view);
+            }
+            if (view instanceof NetworkTraffic) {
+                if (view.getVisibility() != ownVisibility) {
+                    view.setVisibility(ownVisibility);
+                }
+                if (visibleState == STATE_ICON && view.getAlpha() != 1f) {
+                    view.setAlpha(1f);
+                }
             }
 
             qsExpansionTransitioning = false;

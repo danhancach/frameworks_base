@@ -21,7 +21,9 @@ import android.graphics.Matrix
 import android.graphics.Path
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.AnimatedVectorDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.VectorDrawable
 import android.text.TextUtils
 import android.util.PathParser
 import androidx.annotation.VisibleForTesting
@@ -132,6 +134,10 @@ import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.compose.modifiers.sysuiResTag
+import com.android.systemui.cos.CosSpotLightSmall
+import com.android.systemui.cos.cosPress
+import com.android.systemui.cos.cosSpotLight
+import com.android.systemui.cos.cosTileLottie
 import com.android.systemui.flags.DesktopSizing
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.SideIconHeight
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.SideIconWidth
@@ -272,7 +278,7 @@ fun ClassicTileContent(
                 .widthIn(max = iconBoxSize)
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .colorOSPress(pressSource)
+                .let { if (pressSource != null) it.cosPress(pressSource) else it }
                 .then(
                     if (onGlass) {
                         Modifier.clip(iconShape)
@@ -307,7 +313,7 @@ fun ClassicTileContent(
                 }
                 .then(
                     if (rim != null && !isNoBackground) {
-                        Modifier.colorOSSpotLight(iconShape, ColorOSSpotLightSmall)
+                        Modifier.cosSpotLight(iconShape, CosSpotLightSmall)
                     } else {
                         Modifier
                     }
@@ -327,16 +333,16 @@ fun ClassicTileContent(
                         }
                     }
                 },
+            contentAlignment = Alignment.Center,
         ) {
             val animated =
                 !isNoBackground &&
-                    colorOSTileLottie(
+                    cosTileLottie(
                         spec = lottieSpec,
                         active = active,
                         offColor = MaterialTheme.colorScheme.onSurface,
                         onColor = colors.icon,
                         size = iconSize,
-                        modifier = Modifier.align(Alignment.Center),
                     )
             if (!animated) {
                 SmallTileContent(
@@ -535,16 +541,16 @@ fun LargeTileContent(
                                 }
                                 .sysuiResTag(TEST_TAG_TOGGLE)
                         }
-                }
+                },
+            contentAlignment = Alignment.Center,
         ) {
             val animated =
-                colorOSTileLottie(
+                cosTileLottie(
                     spec = lottieSpec,
                     active = active,
                     offColor = MaterialTheme.colorScheme.onSurface,
                     onColor = colors.icon,
                     size = iconSize,
-                    modifier = Modifier.align(Alignment.Center),
                 )
             if (!animated) {
                 SmallTileContent(
@@ -857,7 +863,19 @@ fun SmallTileContent(
             contentScale = ContentScale.Crop,
         )
     } else {
-        Icon(icon = icon, tint = animatedColor, modifier = iconModifier)
+        // painterResource only supports vector and bitmap drawables
+        val safeIcon =
+            if (
+                icon is Icon.Resource &&
+                    loadedDrawable != null &&
+                    loadedDrawable !is VectorDrawable &&
+                    loadedDrawable !is BitmapDrawable
+            ) {
+                Icon.Loaded(loadedDrawable, icon.contentDescription, icon.resId)
+            } else {
+                icon
+            }
+        Icon(icon = safeIcon, tint = animatedColor, modifier = iconModifier)
     }
 }
 

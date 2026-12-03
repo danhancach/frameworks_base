@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.callbackFlow
 
 object DynamicIslandFeatureSettings {
     const val MEDIA_CONTROLS = "status_bar_dynamic_island_media_controls"
+    const val REDESIGNED_MEDIA = "status_bar_dynamic_island_redesigned_media"
     const val SCREEN_RECORDING = "status_bar_dynamic_island_screen_recording"
     const val ALARMS = "status_bar_dynamic_island_alarms"
     const val CHARGING = "status_bar_dynamic_island_charging"
@@ -36,6 +37,16 @@ object DynamicIslandFeatureSettings {
     const val HOTSPOT = "status_bar_dynamic_island_hotspot"
     const val VPN = "status_bar_dynamic_island_vpn"
     const val CALLS = "status_bar_dynamic_island_calls"
+    const val LOCKSCREEN = "status_bar_dynamic_island_lockscreen"
+    const val UNLOCK = "status_bar_dynamic_island_unlock"
+    const val NOTIFICATIONS = "status_bar_dynamic_island_notifications"
+    const val ONGOING_ACTIVITIES = "status_bar_dynamic_island_ongoing_activities"
+    const val RINGER = "status_bar_dynamic_island_ringer"
+    const val CLIPBOARD = "status_bar_dynamic_island_clipboard"
+    const val TIMER = "status_bar_dynamic_island_timer"
+    const val AUDIO_RECORDING = "status_bar_dynamic_island_audio_recording"
+    const val NOW_PLAYING = "status_bar_dynamic_island_now_playing"
+    const val RECENT_APPS = "status_bar_dynamic_island_recent_apps"
     const val FLASHLIGHT = "status_bar_dynamic_island_flashlight"
     const val STOPWATCH = "status_bar_dynamic_island_stopwatch"
     const val LIVE_UPDATES = "status_bar_dynamic_island_live_updates"
@@ -47,13 +58,28 @@ object DynamicIslandFeatureSettings {
     const val OFFSET_X_DP10 = "status_bar_dynamic_island_offset_x_dp10"
     const val OFFSET_Y_DP10 = "status_bar_dynamic_island_offset_y_dp10"
     const val LANDSCAPE_TOP = "status_bar_dynamic_island_landscape_top"
-    const val COLOROS_STYLE = "status_bar_dynamic_island_coloros_style"
+    const val STATUS_GLOW = "status_bar_dynamic_island_status_glow"
     private const val OFFSET_DP10_LIMIT = 200
 
     const val SCALE_MIN = 0.7f
     const val SCALE_MAX = 1.4f
     private const val SCALE_DEFAULT = 1.0f
     private const val SCALE_PERCENT_DEFAULT = 100
+
+    /** Open cards from the top of the capsule, over the camera cutout, instead of below it. */
+    const val COVER_CUTOUT = "status_bar_dynamic_island_cover_cutout"
+    /** Extra vertical offset of opened cards, in dp. */
+    const val CARD_TOP_OFFSET = "status_bar_dynamic_island_card_top_offset"
+    /** Space between opened cards and the left and right screen edges, in dp. */
+    const val CARD_SIDE_MARGIN = "status_bar_dynamic_island_card_side_margin"
+    /** Extra padding inside opened cards, in dp. */
+    const val CARD_PADDING = "status_bar_dynamic_island_card_padding"
+
+    const val CARD_TOP_OFFSET_MIN = -24
+    const val CARD_TOP_OFFSET_MAX = 100
+    const val CARD_SIDE_MARGIN_DEFAULT = 8
+    const val CARD_SIDE_MARGIN_MAX = 48
+    const val CARD_PADDING_MAX = 24
 
     const val POPUP_COLOR_MODE_DEFAULT = 0
     const val POPUP_COLOR_MODE_BLUR = 1
@@ -83,6 +109,27 @@ object DynamicIslandFeatureSettings {
                 UserHandle.USER_ALL,
             )
             trySend(context.contentResolver.readDynamicIslandPopupColorMode())
+            awaitClose { context.contentResolver.unregisterContentObserver(observer) }
+        }
+
+    fun ContentResolver.readDynamicIslandInt(key: String, defaultValue: Int): Int =
+        Settings.System.getIntForUser(this, key, defaultValue, UserHandle.USER_CURRENT)
+
+    fun observeDynamicIslandInt(context: Context, key: String, defaultValue: Int): Flow<Int> =
+        callbackFlow {
+            val observer =
+                object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        trySend(context.contentResolver.readDynamicIslandInt(key, defaultValue))
+                    }
+                }
+            context.contentResolver.registerContentObserver(
+                Settings.System.getUriFor(key),
+                false,
+                observer,
+                UserHandle.USER_ALL,
+            )
+            trySend(context.contentResolver.readDynamicIslandInt(key, defaultValue))
             awaitClose { context.contentResolver.unregisterContentObserver(observer) }
         }
 
@@ -116,13 +163,6 @@ object DynamicIslandFeatureSettings {
             )
         return (percent / 100f).coerceIn(SCALE_MIN, SCALE_MAX)
     }
-
-    /** Whether the island uses the ColorOS look; off unless the user turns it on. */
-    fun ContentResolver.readDynamicIslandColorOSStyle(): Boolean =
-        readDynamicIslandFeatureEnabled(COLOROS_STYLE, defaultValue = true)
-
-    fun observeDynamicIslandColorOSStyle(context: Context): Flow<Boolean> =
-        observeDynamicIslandFeatureEnabled(context, COLOROS_STYLE, defaultValue = true)
 
     fun observeDynamicIslandFeatureEnabled(
         context: Context,

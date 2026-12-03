@@ -487,6 +487,7 @@ android_library {
     }),
     defaults: ["SystemUI-srcs-defaults"],
     static_libs: [
+        "OmniJawsClient",
         "//frameworks/libs/systemui:compilelib",
         "com.android.systemui.bundle.phone_api",
         "ax_blur",
@@ -1101,6 +1102,7 @@ android_app {
         "SystemUI-application",
     ],
     resource_dirs: [],
+    asset_dirs: ["assets"],
     enable_ksp: true,
 
     use_resource_processor: true,

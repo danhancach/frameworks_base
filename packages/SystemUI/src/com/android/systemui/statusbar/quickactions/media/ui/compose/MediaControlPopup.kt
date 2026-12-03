@@ -16,10 +16,12 @@
 
 package com.android.systemui.statusbar.quickactions.media.ui.compose
 
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.text.format.DateUtils
+import android.view.ViewGroup
 import android.widget.SeekBar
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -83,12 +85,13 @@ import com.android.systemui.media.remedia.ui.compose.MediaPresentationStyle
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.quickactions.dynamicisland.media.ui.compose.CosMediaCard
 import com.android.systemui.statusbar.quickactions.media.shared.model.MediaControlChipModel
 import com.android.systemui.statusbar.quickactions.media.ui.viewmodel.MediaControlPopupViewModel
-import com.android.systemui.statusbar.quickactions.ui.compose.MediaArtFlip
-import com.android.systemui.statusbar.quickactions.ui.compose.PopupSurface
-import com.android.systemui.statusbar.quickactions.ui.compose.islandGlassCards
-import com.android.systemui.statusbar.quickactions.ui.compose.rememberAlbumArtAccent
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.MediaArtFlip
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.PopupSurface
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.islandGlassCards
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.rememberAlbumArtAccent
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -141,7 +144,9 @@ fun MediaControlPopup(
                                 dimensionResource(R.dimen.notification_corner_radius)
                             )
                     ),
-            factory = { mediaHost.hostView },
+            factory = {
+                mediaHost.hostView.apply { (parent as? ViewGroup)?.removeView(this) }
+            },
         )
     }
 }
@@ -150,12 +155,13 @@ fun MediaControlPopup(
 @Composable
 fun MediaControlPopup(
     model: MediaControlChipModel,
-    useWaveform: Boolean = false,
+    seekBarStyle: MediaSeekBarStyle = MediaSeekBarStyle.DEFAULT,
     modifier: Modifier = Modifier,
 ) {
+    val useWaveform = seekBarStyle == MediaSeekBarStyle.WAVEFORM
     // The ColorOS island style has its own card; the lyrics card below it is unaffected.
     if (islandGlassCards()) {
-        CosMediaCard(model = model, modifier = modifier)
+        CosMediaCard(model = model, modifier = modifier, seekBarStyle = seekBarStyle)
         return
     }
     val artworkDrawable =
