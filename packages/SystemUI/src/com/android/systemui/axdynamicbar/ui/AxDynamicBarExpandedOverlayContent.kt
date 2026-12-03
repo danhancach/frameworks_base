@@ -214,6 +214,7 @@ internal fun OverlayContent(
     val isAlertExpanded by viewModel.isAlertExpanded.collectAsStateWithLifecycle()
     val expandOnlyEventId by
         viewModel.statusBarExpansion.expandOnlyEventId.collectAsStateWithLifecycle()
+    val incomingCall by viewModel.statusBarExpansion.incomingCall.collectAsStateWithLifecycle()
     val uiState by viewModel.interactor.uiState.collectAsStateWithLifecycle()
     val isOnKeyguard by viewModel.isOnKeyguard.collectAsStateWithLifecycle()
     val notifAlerts = uiState.notificationAlerts
@@ -718,7 +719,7 @@ internal fun OverlayContent(
         if (isAlertOverlay) {
             uiState.notificationAlert?.id?.let { statusBarStackEventOwnerKey(it) } ?: "alert_stack"
         } else {
-            expandOnlyEventId?.let { "event:$it" }
+            (incomingCall?.id ?: expandOnlyEventId)?.let { "event:$it" }
                 ?: chipState?.event?.id?.let { "event:$it" }
                 ?: "stack"
         }
@@ -1893,7 +1894,7 @@ internal fun OverlayContent(
 
                 // Prune stale owner / sai context — live stack keys.
                 val liveNaturalOwnerKeys =
-                    remember(isAlertOverlay, notifAlerts, chipState?.allEvents, expandOnlyEventId) {
+                    remember(isAlertOverlay, notifAlerts, chipState?.allEvents, expandOnlyEventId, incomingCall?.id) {
                         buildSet {
                             if (isAlertOverlay) {
                                 notifAlerts.forEach { add(statusBarStackEventOwnerKey(it.id)) }
@@ -1903,7 +1904,9 @@ internal fun OverlayContent(
                                         add(statusBarStackEventOwnerKey(ev.id))
                                     }
                                 }
-                                expandOnlyEventId?.let { add(statusBarStackEventOwnerKey(it)) }
+                                (incomingCall?.id ?: expandOnlyEventId)?.let {
+                                    add(statusBarStackEventOwnerKey(it))
+                                }
                             }
                         }
                     }
@@ -2148,9 +2151,13 @@ internal fun OverlayContent(
                             } else {
                                 chipState?.let { state ->
                                     val filtered =
-                                        remember(state.allEvents) {
-                                            state.allEvents.filter {
-                                                it !is IslandEvent.AospChip
+                                        remember(state.allEvents, incomingCall) {
+                                            val call = incomingCall
+                                            if (call == null) {
+                                                state.allEvents.filterNot { it is IslandEvent.AospChip }
+                                            } else {
+                                                val liveCall = state.allEvents.firstOrNull { it.id == call.id }
+                                                listOf(liveCall ?: call)
                                             }
                                         }
                                     if (filtered.isEmpty()) return@let
@@ -2161,7 +2168,7 @@ internal fun OverlayContent(
                                             isExpanded && morphExpandedAtRest && !isFadingOutCard,
                                         onCollapse = onCollapseExpanded,
                                         expandOnlyEventId = expandOnlyEventId,
-                                        pinnedEventId = state.event.id,
+                                        pinnedEventId = incomingCall?.id ?: state.event.id,
                                         onExpandOnlyEventIdChange = onExpandOnlyIdChange,
                                         // Commit stack: sync expandOnly + frozen -> B
                                         // (event.id, khong index cu). Atomic sau pin.

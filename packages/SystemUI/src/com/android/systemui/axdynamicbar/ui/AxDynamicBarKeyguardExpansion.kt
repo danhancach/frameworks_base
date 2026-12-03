@@ -17,6 +17,7 @@
 package com.android.systemui.axdynamicbar.ui
 
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
+import com.android.systemui.axdynamicbar.model.IslandEvent
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.statusbar.pipeline.battery.domain.interactor.BatteryInteractor
@@ -49,6 +50,9 @@ constructor(
     private val _expandOnlyEventId = MutableStateFlow<String?>(null)
 
     val expandOnlyEventId: StateFlow<String?> = _expandOnlyEventId
+
+    private val _incomingCall = MutableStateFlow<IslandEvent.Call?>(null)
+    val incomingCall: StateFlow<IslandEvent.Call?> = _incomingCall
 
     /**
      * True khi keo pill collapsed hoac dang snap-back/reorder settle.
@@ -178,6 +182,7 @@ constructor(
         if (_layoutGeneration.get() != expectedGeneration) return
         if (_intent.value) return
         _isLpExpanded.value = false
+        _incomingCall.value = null
         clearCapturedPillFrame()
     }
 
@@ -200,7 +205,7 @@ constructor(
             .launchIn(applicationScope)
     }
 
-    fun expand(onlyEventId: String? = null) {
+    fun expand(onlyEventId: String? = null, incomingCall: IslandEvent.Call? = null) {
         if (!canShow.value) return
         setPillDragging(false)
         // Incoming-call / event van expand nhu cu; battery-only khi mode>0.
@@ -209,7 +214,8 @@ constructor(
         val hasBattery = interactor.settings.keyguardBatteryChipMode.value > 0
         if (!hasTopEvent && !hasBattery) return
         _layoutGeneration.incrementAndGet()
-        _expandOnlyEventId.value = onlyEventId
+        _incomingCall.value = incomingCall
+        _expandOnlyEventId.value = incomingCall?.id ?: onlyEventId
         _intent.value = true
     }
 

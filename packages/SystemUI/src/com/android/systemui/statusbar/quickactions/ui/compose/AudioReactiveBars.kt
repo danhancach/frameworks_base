@@ -20,14 +20,10 @@ import android.graphics.drawable.Drawable
 import android.media.audiofx.Visualizer
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.InfiniteRepeatableSpec
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -36,8 +32,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,11 +53,14 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val BAR_COUNT = 4
+private const val CAPTURE_TIMEOUT_MS = 400L
+private const val FALLBACK_STEP_MS = 600L
 
 private val PausedRestLevels = floatArrayOf(0.20f, 0.35f, 0.35f, 0.20f)
 
@@ -75,26 +74,8 @@ private val SettleSpring = spring<Float>(
     stiffness = 140f,
 )
 
-private data class BarWaveConfig(
-    val minLevel: Float,
-    val maxLevel: Float,
-    val durationMs: Int,
-    val phaseOffsetMs: Int,
-)
-
-private val IdleConfigs = arrayOf(
-    BarWaveConfig(minLevel = 0.14f, maxLevel = 0.26f, durationMs = 2600, phaseOffsetMs = 300),
-    BarWaveConfig(minLevel = 0.22f, maxLevel = 0.42f, durationMs = 2200, phaseOffsetMs = 0),
-    BarWaveConfig(minLevel = 0.22f, maxLevel = 0.42f, durationMs = 2200, phaseOffsetMs = 150),
-    BarWaveConfig(minLevel = 0.14f, maxLevel = 0.26f, durationMs = 2600, phaseOffsetMs = 450),
-)
-
-private val PlayingConfigs = arrayOf(
-    BarWaveConfig(minLevel = 0.22f, maxLevel = 0.88f, durationMs = 380, phaseOffsetMs = 0),
-    BarWaveConfig(minLevel = 0.35f, maxLevel = 1.00f, durationMs = 470, phaseOffsetMs = 140),
-    BarWaveConfig(minLevel = 0.28f, maxLevel = 0.95f, durationMs = 340, phaseOffsetMs = 70),
-    BarWaveConfig(minLevel = 0.18f, maxLevel = 0.82f, durationMs = 430, phaseOffsetMs = 210),
-)
+private val FallbackLowLevels = floatArrayOf(0.22f, 0.35f, 0.28f, 0.18f)
+private val FallbackHighLevels = floatArrayOf(0.88f, 1.00f, 0.95f, 0.82f)
 
 @Composable
 fun AudioReactiveBars(
@@ -108,7 +89,8 @@ fun AudioReactiveBars(
     startPadding: Dp = 0.dp,
 ) {
     var rawAccentColor by remember { mutableStateOf<Color?>(null) }
-    var lastAudioCaptureMs by remember { mutableStateOf(0L) }
+    var lastAudioCaptureMs by remember { mutableLongStateOf(0L) }
+    var hasAudioCapture by remember { mutableStateOf(false) }
 
     LaunchedEffect(artworkDrawable) {
         rawAccentColor = null
@@ -151,9 +133,9 @@ fun AudioReactiveBars(
 
     DisposableEffect(isPlaying) {
         if (!isPlaying) {
-            PausedRestLevels.forEachIndexed { i, v -> rawLevels[i] = v }
             onDispose {}
         } else {
+            var disposed = false
             var visualizer: Visualizer? = null
             val listener =
                 object : Visualizer.OnDataCaptureListener {
@@ -165,7 +147,7 @@ fun AudioReactiveBars(
                         val safe = waveform ?: return
                         if (safe.isEmpty()) return
 
-                        lastAudioCaptureMs = android.os.SystemClock.elapsedRealtime()
+                        val captureTimeMs = SystemClock.elapsedRealtime()
 
                         val half = safe.size / 2
                         val windowSize = half / (BAR_COUNT / 2)
@@ -184,11 +166,14 @@ fun AudioReactiveBars(
                             )
 
                         mainHandler.post {
+                            if (disposed) return@post
+                            lastAudioCaptureMs = captureTimeMs
                             for (i in mirrored.indices) {
                                 rawLevels[i] =
                                     (rawLevels[i] * 0.55f + mirrored[i] * 0.45f)
                                         .coerceIn(0.08f, 1f)
                             }
+                            hasAudioCapture = true
                         }
                     }
 
@@ -200,49 +185,73 @@ fun AudioReactiveBars(
                 }
 
             runCatching {
-                visualizer =
-                    Visualizer(0).apply {
-                        val captureSizes = Visualizer.getCaptureSizeRange()
-                        captureSize = captureSizes[1].coerceAtMost(256)
-                        setDataCaptureListener(
-                            listener,
-                            Visualizer.getMaxCaptureRate() / 2,
-                            /* waveform = */ true,
-                            /* fft = */ false,
-                        )
-                        enabled = true
-                    }
+                val capture = Visualizer(0)
+                visualizer = capture
+                val captureSizes = Visualizer.getCaptureSizeRange()
+                capture.captureSize = captureSizes[1].coerceAtMost(256)
+                capture.setDataCaptureListener(
+                    listener,
+                    Visualizer.getMaxCaptureRate() / 2,
+                    /* waveform = */ true,
+                    /* fft = */ false,
+                )
+                capture.enabled = true
             }.onFailure {
-                PausedRestLevels.forEachIndexed { i, v -> rawLevels[i] = v }
+                disposed = true
+                runCatching { visualizer?.release() }
+                visualizer = null
             }
 
             onDispose {
+                disposed = true
+                hasAudioCapture = false
+                PausedRestLevels.forEachIndexed { i, level -> rawLevels[i] = level }
                 runCatching { visualizer?.enabled = false }
                 runCatching { visualizer?.release() }
             }
         }
     }
 
-    LaunchedEffect(Unit) {
-        snapshotFlow { rawLevels.toList() to isPlaying }
-            .distinctUntilChanged()
-            .collect { (targets, playing) ->
-                val spec = if (playing) BeatSpring else SettleSpring
+    val capturing = isPlaying && hasAudioCapture
+    LaunchedEffect(capturing) {
+        if (!capturing) return@LaunchedEffect
+        while (true) {
+            val remainingMs = CAPTURE_TIMEOUT_MS - (SystemClock.elapsedRealtime() - lastAudioCaptureMs)
+            if (remainingMs <= 0L) break
+            delay(remainingMs)
+        }
+        hasAudioCapture = false
+    }
+
+    LaunchedEffect(isPlaying, capturing) {
+        when {
+            !isPlaying -> coroutineScope {
+                animatedLevels.forEachIndexed { index, level ->
+                    launch { level.animateTo(PausedRestLevels[index], SettleSpring) }
+                }
+            }
+            capturing -> snapshotFlow { rawLevels.toList() }.collectLatest { targets ->
                 coroutineScope {
-                    targets.forEachIndexed { index, target ->
-                        launch {
-                            animatedLevels[index].animateTo(target, animationSpec = spec)
-                        }
+                    animatedLevels.forEachIndexed { index, level ->
+                        launch { level.animateTo(targets[index], BeatSpring) }
                     }
                 }
             }
+            else -> coroutineScope {
+                var evenBarsHigh = true
+                while (true) {
+                    animatedLevels.forEachIndexed { index, level ->
+                        val target =
+                            if ((index % 2 == 0) == evenBarsHigh) FallbackHighLevels[index]
+                            else FallbackLowLevels[index]
+                        launch { level.animateTo(target, SettleSpring) }
+                    }
+                    evenBarsHigh = !evenBarsHigh
+                    delay(FALLBACK_STEP_MS)
+                }
+            }
+        }
     }
-
-    // Only the wave set for the current mode runs. Both used to be composed and read on every
-    // draw, so the set the current mode never showed kept animating and invalidating the chip.
-    val idleFloats = rememberWaveLevels(active = !isPlaying, configs = IdleConfigs, label = "idle")
-    val playingFloats =
-        rememberWaveLevels(active = isPlaying, configs = PlayingConfigs, label = "playing")
 
     val totalWidth = barWidth * BAR_COUNT + spacing * (BAR_COUNT - 1)
 
@@ -258,20 +267,7 @@ fun AudioReactiveBars(
         val radius = CornerRadius(barPx / 2f, barPx / 2f)
 
         for (index in 0 until BAR_COUNT) {
-            val springLevel = animatedLevels[index].value
-            val idleLevel = idleFloats?.get(index)?.value ?: PausedRestLevels[index]
-            val playingLevel = playingFloats?.get(index)?.value ?: PausedRestLevels[index]
-
-            val hasActiveHardwareCapture =
-                isPlaying && (android.os.SystemClock.elapsedRealtime() - lastAudioCaptureMs < 1200L)
-
-            val level =
-                when {
-                    !isPlaying -> idleLevel
-                    hasActiveHardwareCapture -> springLevel
-                    else -> playingLevel
-                }.coerceIn(0.08f, 1f)
-
+            val level = animatedLevels[index].value.coerceIn(0.08f, 1f)
             val barH = maxH * level
             val left = index * (barPx + spacingPx)
             val top = maxH - barH
@@ -297,40 +293,6 @@ fun AudioReactiveBars(
                 cornerRadius = radius,
             )
         }
-    }
-}
-
-/**
- * Per-bar looping levels for [configs], or null while [active] is false. Nothing is animated, and
- * so nothing requests frames, while the set is not in use.
- */
-@Composable
-private fun rememberWaveLevels(
-    active: Boolean,
-    configs: Array<BarWaveConfig>,
-    label: String,
-): List<State<Float>>? {
-    if (!active) return null
-    val transition = rememberInfiniteTransition(label = "visualizer_$label")
-    return List(BAR_COUNT) { index ->
-        val cfg = configs[index]
-        val start = if (index % 2 == 0) cfg.minLevel else cfg.maxLevel
-        val end = if (index % 2 == 0) cfg.maxLevel else cfg.minLevel
-        transition.animateFloat(
-            initialValue = start,
-            targetValue = end,
-            animationSpec =
-                InfiniteRepeatableSpec(
-                    animation =
-                        tween(
-                            durationMillis = cfg.durationMs,
-                            delayMillis = cfg.phaseOffsetMs,
-                            easing = FastOutSlowInEasing,
-                        ),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-            label = "${label}_$index",
-        )
     }
 }
 

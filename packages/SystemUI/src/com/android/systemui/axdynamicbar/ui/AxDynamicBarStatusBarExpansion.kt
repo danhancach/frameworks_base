@@ -101,6 +101,10 @@ constructor(
 
     val expandOnlyEventId: StateFlow<String?> = _expandOnlyEventId
 
+    // Retain the original card if ringing ends before the collapse morph finishes.
+    private val _incomingCall = MutableStateFlow<IslandEvent.Call?>(null)
+    val incomingCall: StateFlow<IslandEvent.Call?> = _incomingCall.asStateFlow()
+
     /**
      * An pill StatusBar tu luc expand den khi morph collapse settle — overlay giu
      * suot morph 600ms sau [isExpanded]=false; cleanup overlay +50ms sau handoff
@@ -849,6 +853,7 @@ constructor(
         pillFrames.notifyCollapseSettled()
         publishMorphFrame()
         // Clear frozen 1 lan sau handback — khong clear o collapse().
+        _incomingCall.value = null
         clearFrozenPillPresentation()
         _collapseSettled.tryEmit(Unit)
     }
@@ -969,13 +974,17 @@ constructor(
         beginExpansion(onlyEventId = null, alertMode = true)
     }
 
-    fun expand(onlyEventId: String? = null) {
-        val state = interactor.uiState.value
-        val alertMode = onlyEventId == null && state.notificationAlert != null
-        beginExpansion(onlyEventId = onlyEventId, alertMode = alertMode)
+    fun expand(onlyEventId: String? = null, incomingCall: IslandEvent.Call? = null) {
+        val eventId = incomingCall?.id ?: onlyEventId
+        val alertMode = eventId == null && interactor.uiState.value.notificationAlert != null
+        beginExpansion(eventId, alertMode, incomingCall)
     }
 
-    private fun beginExpansion(onlyEventId: String?, alertMode: Boolean) {
+    private fun beginExpansion(
+        onlyEventId: String?,
+        alertMode: Boolean,
+        incomingCall: IslandEvent.Call? = null,
+    ) {
         if (!interactor.settings.isEnabled.value || interactor.isOnKeyguard.value ||
             interactor.isPanelExpanded.value || interactor.qsExpansion.value > 0f ||
             interactor.legacyShadeExpansion.value > 0f
@@ -1020,6 +1029,7 @@ constructor(
         // Khong suppress ngay — doi overlay ve shell p≈0 aligned roi
         // [confirmPillSuppressed] (tranh blank 1 frame / double lech bounds).
         _isAlertExpanded.value = alertMode && state.notificationAlert != null
+        _incomingCall.value = incomingCall
         _expandOnlyEventId.value = onlyEventId
         _intent.value = true
     }
@@ -1098,6 +1108,7 @@ constructor(
         publishEmitterState(req)
         pillFrames.notifyCollapseSettled()
         publishMorphFrame()
+        _incomingCall.value = null
         clearFrozenPillPresentation()
         _collapseSettled.tryEmit(Unit)
     }
@@ -1229,6 +1240,7 @@ constructor(
         neighborMotionEmitter.setPillSuppressed(false)
         abortCollapseHandbackStatic()
         clearCapturedPillFrame()
+        _incomingCall.value = null
         clearFrozenPillPresentation()
     }
 

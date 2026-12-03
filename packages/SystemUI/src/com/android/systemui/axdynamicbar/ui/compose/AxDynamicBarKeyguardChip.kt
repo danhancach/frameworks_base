@@ -342,6 +342,7 @@ fun AxDynamicBarKeyguardChip(
     val isKeyguardExpanded by viewModel.isKeyguardExpanded.collectAsStateWithLifecycle()
     // ChipSection applyExpandedLp xong moi set — morph can fillMaxSize (tranh clip WRAP pill).
     val isLpExpanded by viewModel.keyguardExpansion.isLpExpanded.collectAsStateWithLifecycle()
+    val incomingCall by viewModel.keyguardExpansion.incomingCall.collectAsStateWithLifecycle()
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val density = LocalDensity.current
     val currentView = LocalView.current
@@ -369,7 +370,11 @@ fun AxDynamicBarKeyguardChip(
         val all = chipState?.allEvents ?: emptyList()
         if (isKeyguardMusicPillEnabled) all else all.filter { it !is IslandEvent.Media }
     }
-    val targetEvent = displayEvent ?: chipState?.event
+    val focusedCall =
+        incomingCall
+            ?.takeIf { isKeyguardExpanded || isLpExpanded }
+            ?.let { call -> chipState?.allEvents?.firstOrNull { it.id == call.id } ?: call }
+    val targetEvent = focusedCall ?: displayEvent ?: chipState?.event
     // Stage1: battery "selected" khi khong co event island + mode cho phep (1=sac, 2=always).
     // Khong PillSwipeStack BatteryItem — multi-event stack = Stage2.
     val batteryPillActive =
@@ -677,6 +682,7 @@ fun AxDynamicBarKeyguardChip(
                 // Giu under gan san khi showHostFill (blurAlpha=0 luc mo -> hideDrawable, khong flash).
                 // CAM graphicsLayer.alpha < 1 boc islandBlur (offscreen layer chan Mode.SRC gay nen trang).
                 if (targetEvent != null &&
+                    focusedCall == null &&
                     chipOnKeyguard &&
                     cycleEvents.size > 1
                 ) {

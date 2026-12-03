@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -158,25 +159,33 @@ constructor(
     init {
         interactor.onKeyguardCollapseRequested = { keyguardExpansion.collapse() }
         applicationScope.launch {
+            var previousCallId: String? = null
             interactor.uiState
                 .map { state ->
-                    state.events
-                        .firstOrNull { it is IslandEvent.Call && it.callType == "Phone:incoming" }
-                        ?.id
+                    state.events.firstNotNullOfOrNull { event ->
+                        (event as? IslandEvent.Call)?.takeIf { it.callType == "Phone:incoming" }
+                    }
                 }
-                .distinctUntilChanged()
-                .collect { incomingCallId ->
-                    if (incomingCallId != null) {
+                .distinctUntilChangedBy { it?.id }
+                .collect { call ->
+                    if (call != null) {
                         interactor.dismissAllNotificationAlertsImmediate(notifyExpansion = false)
                         if (interactor.isOnKeyguard.value) {
-                            keyguardExpansion.expand()
+                            keyguardExpansion.expand(incomingCall = call)
                         } else {
-                            statusBarExpansion.expand()
+                            statusBarExpansion.expand(incomingCall = call)
                         }
                     } else {
-                        statusBarExpansion.collapse()
-                        keyguardExpansion.collapse()
+                        previousCallId?.let { id ->
+                            if (statusBarExpansion.incomingCall.value?.id == id) {
+                                statusBarExpansion.collapse()
+                            }
+                            if (keyguardExpansion.incomingCall.value?.id == id) {
+                                keyguardExpansion.collapse()
+                            }
+                        }
                     }
+                    previousCallId = call?.id
                 }
         }
         // Dem nguoc het gio → mo pill dung timer do (giong cuoc goi den; multi-timer dung onlyEventId).
