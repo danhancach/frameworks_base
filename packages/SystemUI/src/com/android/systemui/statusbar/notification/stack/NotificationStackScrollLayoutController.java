@@ -1532,7 +1532,6 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         updateAlpha();
     }
 
-    /** Limits notification alpha during quick QS expansion without overriding other alpha caps. */
     /**
      * Applies a blur effect to the view.
      *
@@ -2035,7 +2034,6 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         pw.println("mMaxAlphaForGlanceableHub=" + mMaxAlphaForGlanceableHub);
         pw.println("mMaxAlphaForKeyguard=" + mMaxAlphaForKeyguard);
         pw.println("mMaxAlphaForKeyguardSource=" + mMaxAlphaForKeyguardSource);
-        pw.println("mMaxAlphaForQuickQs=" + mMaxAlphaForQuickQs);
     }
 
     /**

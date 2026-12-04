@@ -125,7 +125,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private void applyBlurRadiusFromSettings() {
         mNormalColor = AxSystemFrost.surfaceColor(getContext(), mIsBlurSupported);
         if (mBackgroundBlurDrawable != null) {
-            if (LiquidGlass.isOnShade(getContext()) && mCosMaterial != 0) {
+            if (LiquidGlassShade.isCosStyle(getContext()) && mCosMaterial != 0) {
                 updateCosMaterial();
             } else {
                 // Chi cap nhat radius o day — KHONG setColor(mNormalColor): se ghi de tint
@@ -584,7 +584,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         mBackgroundBlurDrawable.setXfermode(null);
         mBackgroundBlurDrawable.setCallback(this);
         updateCosMaterial();
-        if (!LiquidGlass.isOnShade(getContext()) || mCosMaterial == 0) {
+        if (mCosMaterial == 0) {
             mBackgroundBlurDrawable.setBlurRadius(
                     AxSystemFrost.appliedBlurRadiusPx(getContext(), mIsBlurSupported));
         }

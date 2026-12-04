@@ -69,6 +69,7 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberNothingQSC
 import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.QuickQuickSettingsViewModel
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements.toElementKey
+import com.android.systemui.res.R
 
 @Composable
 fun ContentScope.QuickQuickSettings(

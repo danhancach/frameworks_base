@@ -3387,7 +3387,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             // Blur behind theo strength PrimaryCard va toggle DIALOG_BLUR_ENABLED; tat = dim day.
-            final boolean blurEnabled = mBlurUtils.supportsBlursOnWindows()
+            final boolean blurEnabled = blurInteractor.isBlurCurrentlySupported().getValue()
                     && Settings.System.getInt(mContext.getContentResolver(),
                             Settings.System.DIALOG_BLUR_ENABLED, 1) != 0;
             AxSystemFrost.applyWindowBlurBehind(window, blurEnabled);
