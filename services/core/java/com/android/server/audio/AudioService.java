@@ -571,7 +571,8 @@ public class AudioService extends IAudioService.Stub
     private static final int MSG_PERSIST_INPUT_GAIN_INDEX = 106;
     private static final int MSG_SPEAKER_PORTRAIT_MONO = 107;
 
-    private static final int MSG_MAX_CHANGED = 107;
+    // 107 da dung cho MSG_SPEAKER_PORTRAIT_MONO (local)
+    private static final int MSG_MAX_CHANGED = 108;
 
     // end of messages handled under wakelock
 
