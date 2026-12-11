@@ -175,6 +175,9 @@ class BroadcastQueueImpl extends BroadcastQueue {
     @ChangeId
     static final long ENFORCE_ENQUEUED_BROADCAST_LIMITS_FOR_SENDER = 469109889L;
 
+    // Action FCM dung de nhan biet push wake cho app merchant
+    private static final String ACTION_C2DM_RECEIVE = "com.google.android.c2dm.intent.RECEIVE";
+
     BroadcastQueueImpl(ActivityManagerService service, Handler handler,
             BroadcastConstants fgConstants, BroadcastConstants bgConstants) {
         this(service, handler, fgConstants, bgConstants, new BroadcastSkipPolicy(service),
@@ -748,18 +751,24 @@ class BroadcastQueueImpl extends BroadcastQueue {
     @GuardedBy("mService")
     @Override
     public void onApplicationTimeoutLocked(@NonNull ProcessRecord app) {
-        onApplicationCleanupLocked(app);
+        onApplicationCleanupLocked(app, false);
     }
 
     @GuardedBy("mService")
     @Override
     public void onApplicationProblemLocked(@NonNull ProcessRecord app) {
-        onApplicationCleanupLocked(app);
+        onApplicationCleanupLocked(app, false);
     }
 
     @GuardedBy("mService")
     @Override
     public void onApplicationCleanupLocked(@NonNull ProcessRecord app) {
+        onApplicationCleanupLocked(app, true);
+    }
+
+    @GuardedBy("mService")
+    private void onApplicationCleanupLocked(@NonNull ProcessRecord app,
+            boolean allowColdStartRetry) {
         if (DEBUG_BROADCAST) {
             logv("Process " + app + " is cleaned up");
         }
@@ -775,11 +784,21 @@ class BroadcastQueueImpl extends BroadcastQueue {
         if (queue != null && queue.app == app) {
             setQueueProcess(queue, null);
 
-            // If queue was running a broadcast, fail it
+            // Neu dang chay broadcast thi retry 1 lan cho FCM cold-start exempt hoac fail
             if (queue.isActive()) {
-                finishReceiverActiveLocked(queue, BroadcastRecord.DELIVERY_FAILURE,
-                        "onApplicationCleanupLocked");
-                demoteFromRunningLocked(queue);
+                if (allowColdStartRetry && shouldRetryColdStartFcmLocked(queue, app)) {
+                    if (queue.timeoutScheduled()) {
+                        cancelDeliveryTimeoutLocked(queue);
+                    }
+                    Slog.w(TAG, "Re-enqueueing cold-start FCM broadcast after unexpected death of "
+                            + app.processName);
+                    finishOrReEnqueueActiveBroadcast(queue);
+                    demoteFromRunningLocked(queue);
+                } else {
+                    finishReceiverActiveLocked(queue, BroadcastRecord.DELIVERY_FAILURE,
+                            "onApplicationCleanupLocked");
+                    demoteFromRunningLocked(queue);
+                }
             }
 
             queue.clearOutgoingBroadcasts();
@@ -794,6 +813,27 @@ class BroadcastQueueImpl extends BroadcastQueue {
                 enqueueUpdateRunningList();
             }
         }
+    }
+
+    @GuardedBy("mService")
+    private boolean shouldRetryColdStartFcmLocked(@NonNull BroadcastProcessQueue queue,
+            @NonNull ProcessRecord app) {
+        // Retry 1 lan khi app merchant exempt chet bat ngo luc cold-start FCM
+        if (!app.isCachedAppFreezerExempt() || app.isKilledByAm()) {
+            return false;
+        }
+        if (!queue.getActiveViaColdStart() || queue.wasActiveBroadcastReEnqueued()) {
+            return false;
+        }
+        final BroadcastRecord r = queue.getActive();
+        final int index = queue.getActiveIndex();
+        if (r == null || index < 0 || index >= r.receivers.size()) {
+            return false;
+        }
+        if (!(r.receivers.get(index) instanceof ResolveInfo)) {
+            return false;
+        }
+        return ACTION_C2DM_RECEIVE.equals(r.intent.getAction());
     }
 
     @GuardedBy("mService")

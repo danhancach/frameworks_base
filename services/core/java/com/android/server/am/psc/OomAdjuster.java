@@ -124,6 +124,7 @@ import static com.android.server.am.psc.Constants.SCHED_GROUP_RESTRICTED;
 import static com.android.server.am.psc.Constants.SCHED_GROUP_TOP_APP;
 import static com.android.server.am.psc.Constants.SCHED_GROUP_TOP_APP_BOUND;
 import static com.android.server.am.psc.Constants.SERVICE_ADJ;
+import static com.android.server.am.psc.Constants.SERVICE_B_ADJ;
 import static com.android.server.am.psc.Constants.SYSTEM_ADJ;
 import static com.android.server.am.psc.Constants.UNKNOWN_ADJ;
 import static com.android.server.am.psc.Constants.VISIBLE_APP_ADJ;
@@ -1251,6 +1252,12 @@ public abstract class OomAdjuster {
                 app.setCurAdj(nextPreviousAppAdj);
                 nextPreviousAppAdj = Math.min(nextPreviousAppAdj + 1, PREVIOUS_APP_MAX_ADJ);
             } else if (!app.isKilledByAm() && app.isProcessRunning() && curAdj >= UNKNOWN_ADJ) {
+                if (app.isCachedAppFreezerExempt()) {
+                    // Giu app merchant exempt duoi nguong lmkd 900 de tranh cold-start
+                    app.setCurRawAdj(SERVICE_B_ADJ);
+                    app.setCurAdj(SERVICE_B_ADJ);
+                    continue;
+                }
                 // If we haven't yet assigned the final cached adj to the process, do that now.
                 final ProcessServiceRecordInternal psr = app.getServices();
                 switch (app.getCurProcState()) {
@@ -1427,6 +1434,10 @@ public abstract class OomAdjuster {
                         } else {
                             lastCachedGroupUid = lastCachedGroup = 0;
                         }
+                        if (app.isCachedAppFreezerExempt()) {
+                            // Khong trim hay proactive kill app merchant exempt khi o nen
+                            break;
+                        }
                         if ((numCached - numCachedExtraGroup) > cachedProcessLimit) {
                             app.killLocked("cached #" + numCached,
                                     "too many cached",
@@ -1438,6 +1449,10 @@ public abstract class OomAdjuster {
                         }
                         break;
                     case PROCESS_STATE_CACHED_EMPTY:
+                        if (app.isCachedAppFreezerExempt()) {
+                            // Giu app merchant exempt o trang thai empty de tranh cold-start
+                            break;
+                        }
                         if (numEmpty > mOomConstants.mCurTrimEmptyProcesses
                                 && app.getLastActivityTime() < oldTime) {
                             app.killLocked("empty for " + ((now
